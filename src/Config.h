@@ -2,6 +2,14 @@
 
 #include <array>
 
+// Gợi ý GPU rời cho laptop Optimus; launcher vẫn kiểm tra LUID thực tế.
+#ifdef _WIN32
+extern "C" {
+    __declspec(selectany) __declspec(dllexport) unsigned long NvOptimusEnablement=1;
+    __declspec(selectany) __declspec(dllexport) int AmdPowerXpressRequestHighPerformance=1;
+}
+#endif
+
 // Toàn bộ hằng số chỉnh được của game. Số liệu lấy theo bản Three.js tham chiếu
 // (phu_thuy_adventures.md). Trục Z đã đổi dấu: DxLib dùng hệ tay trái nên
 // "phía trước" là +Z (z_dx = -z_three).
@@ -13,12 +21,181 @@ namespace Config
     // ===== Cửa sổ =====
     constexpr int WINDOW_W = 1280;
     constexpr int WINDOW_H = 720;
+    namespace Editor
+    {
+        constexpr int MAX_OBJECTS=128, HISTORY=32, LIST_ROWS=13;
+        constexpr int LEFT_W=240, RIGHT_X=1000, TOP=84, BOTTOM=650;
+        constexpr int LIST_Y=124, ROW_H=32, FIELD_Y=144, FIELD_H=48;
+        constexpr float POSITION_STEP=0.5f, ROTATION_STEP=15.0f, SCALE_STEP=0.1f;
+        constexpr float MIN_SCALE=0.1f, MAX_SCALE=8.0f, MAX_OFFSET=2000.0f;
+        constexpr float CAMERA_SPEED=24.0f, PICK_RADIUS=2.5f, GRID=0.5f;
+        constexpr const wchar_t* SCENE_PATH=L"assets/scenes/dxlib-scene.txt";
+        constexpr int FORMAT_VERSION=12;
+        constexpr int MATERIAL_FORMAT_VERSION=3,MAX_MATERIAL_BYTES=16384;
+        constexpr int MAX_TEXTURE_SIZE=4096;
+        constexpr int PREFAB_FORMAT_VERSION=2,MAX_PREFAB_BYTES=2*1024*1024;
+        constexpr unsigned long long PREFAB_ID_MAX=0x7fffffffULL;
+        constexpr int MAX_PREFAB_BASELINE_BYTES=8*1024*1024,MAX_SCENE_BYTES=16*1024*1024;
+        constexpr float ALPHA_CUTOFF_DEFAULT=0.5f,ALPHA_CUTOFF_STEP=0.05f,OPACITY_DEFAULT=1.0f,OPACITY_STEP=0.05f;
+        constexpr int ALPHA_CHANNEL_MAX=255;
+        constexpr float MIN_UV_TILE=0.1f,MAX_UV_TILE=16,MAX_UV_OFFSET=16,UV_STEP=0.1f,TEXTURE_WORLD_SIZE=2;
+        constexpr float MATERIAL_STEP=0.1f,MAX_EMISSION=4.0f,MAX_SURFACE_EFFECT=3.0f;
+        constexpr int SELECTION_SEGMENTS=32;
+        constexpr std::array<float,13> PICK_CENTER_Y{{-3.0f,3.0f,1.8f,1.7f,0.3f,2.0f,0.0f,0.3f,1.7f,0.0f,0.0f,0.0f,0.0f}};
+        constexpr std::array<float,13> PICK_RADII{{18.0f,3.4f,2.0f,2.0f,3.3f,3.0f,1.0f,11.1f,2.2f,1.74f,1.0f,1.0f,4.0f}};
+        constexpr float MIN_GAME_FACTOR=0.25f,MAX_GAME_FACTOR=3.0f,GAME_FACTOR_STEP=0.1f;
+        constexpr int MAX_SCRIPT_CLASSES=32;
+        constexpr float MAX_SCRIPT_VALUE=1000,DEFAULT_SPIN_SPEED=45,DEFAULT_SCRIPT_RATE=1;
+        constexpr float CONTROLLER_SPEED=6,CONTROLLER_GRAVITY=18,CONTROLLER_JUMP=8;
+        constexpr int NAME_LENGTH=64, PATH_LENGTH=512, MAX_ASSETS=256;
+        constexpr int STUDIO_TREE_Y=158, STUDIO_TREE_ROWS=11, STUDIO_TREE_ROW_H=26;
+        constexpr int STUDIO_ASSET_Y=548, STUDIO_ASSET_ROWS=4, STUDIO_ASSET_ROW_H=30;
+        constexpr int STUDIO_FIELD_Y=218, STUDIO_FIELD_H=27, STUDIO_FIELDS=10;
+        constexpr float MODEL_HEIGHT=4.0f;
+        constexpr int MAX_NODE_DEPTH=8;
+        constexpr int TREE_FOLD_HISTORY=MAX_OBJECTS*HISTORY;
+        constexpr float MIN_WORLD_SCALE=0.001f,MAX_WORLD_SCALE=64.0f;
+        constexpr unsigned STOP_TIMEOUT_MS=3000;
+        constexpr const wchar_t* PROJECT_PATH=L"CrowWorld.dxproject";
+        constexpr const wchar_t* PROJECT_SCENE=L"assets/scenes/MahoutsukaiNoHimitsu.scene";
+        constexpr const wchar_t* STUDIO_TITLE=L"Crow Engine · DxLib";
+        constexpr int POINT_LIGHTS=4;
+        constexpr float LIGHT_POWER=1.0f,LIGHT_RANGE=12.0f,MAX_LIGHT_POWER=4.0f,MAX_LIGHT_RANGE=100.0f;
+        constexpr float LIGHT_FALLOFF=8.0f,LIGHT_COLOR_STEP=0.1f;
+        constexpr float MIN_COLLIDER_HALF=0.1f,MAX_COLLIDER_HALF=100.0f;
+    }
+    // Vùng vẽ và vùng bấm dùng chung để đổi bố cục không làm lệch thao tác.
+    namespace Studio
+    {
+        struct Rect
+        {
+            int x,y,w,h;
+            constexpr bool contains(int px,int py) const { return px>=x && px<x+w && py>=y && py<y+h; }
+        };
+        constexpr int LEFT_W=220, RIGHT_X=980, DOCK_Y=504, STATUS_Y=696;
+        constexpr Rect VIEWPORT{LEFT_W,96,RIGHT_X-LEFT_W,384};
+        constexpr Rect NEW_PROJECT{8,34,52,28},OPEN_PROJECT{64,34,52,28},SAVE{120,34,52,28},IMPORT{180,34,104,28};
+        constexpr Rect RUN{530,34,94,28},STOP{628,34,94,28};
+        constexpr Rect UNDO{748,34,76,28},REDO{828,34,76,28},FOCUS{908,34,64,28};
+        constexpr Rect GROUP{148,72,64,20},TREE_PREVIOUS{12,466,90,28},TREE_NEXT{110,466,98,28};
+        constexpr Rect LANGUAGE_VI{1092,34,64,28},LANGUAGE_JA{1160,34,110,28};
+        constexpr Rect SELECT_TOOL{360,72,50,20},MOVE_TOOL{414,72,76,20},ROTATE_TOOL{494,72,58,20},SCALE_TOOL{556,72,68,20},HELP{628,72,84,20};
+        constexpr Rect GUIDE_TAB{240,508,112,28};
+        constexpr Rect COMPONENTS_TAB{356,508,124,28};
+        constexpr std::array<Rect,8> COMPONENT_ACTIONS{{{16,550,222,38},{258,550,222,38},{500,550,222,38},{742,550,222,38},
+            {16,604,222,38},{258,604,222,38},{500,604,222,38},{742,604,222,38}}};
+        constexpr Rect ASSETS_TAB{8,508,112,28},MESSAGES_TAB{124,508,112,28};
+        constexpr Rect REFRESH{652,508,72,28},ASSET_PREVIOUS{732,508,110,28},ASSET_NEXT{850,508,116,28};
+        constexpr Rect ATTACH_MODEL{490,508,156,28},FIT_COLLIDER{996,414,130,28},EDIT_COLLIDER{1134,414,130,28};
+        constexpr Rect SCRIPT_SOURCE{996,386,130,28},SCRIPT_GUIDE{1134,386,130,28};
+        constexpr Rect MATERIAL_TAB{992,180,86,24},TEXTURE_TAB{1082,180,86,24},RESOURCE_TAB{1172,180,96,24},MATERIAL_RESET{1134,444,134,28};
+        constexpr Rect CHOOSE_TEXTURE{996,248,130,28},CLEAR_TEXTURE{1134,248,130,28};
+        constexpr Rect MODEL_FOLDER{6,576,168,26},TEXTURE_FOLDER{6,606,168,26},MATERIAL_FOLDER{6,636,168,26},PREFAB_FOLDER{6,666,168,26};
+        constexpr Rect IMPORT_TEXTURE{490,508,156,28},SAVE_PREFAB{490,508,156,28};
+        constexpr int TEXTURE_FIELD_OFFSET=64;
+        constexpr Rect TREE_SEARCH{8,102,174,24},TREE_CLEAR{186,102,26,24},TREE_ROOT{6,132,100,22},TREE_PICK_PARENT{112,132,102,22};
+        constexpr int TREE_DRAG_PIXELS=6,TREE_SCROLL_EDGE=12;
+        constexpr int TREE_INDENT=12,TREE_INDENT_LEVELS=3,TREE_DISCLOSURE_WIDTH=22;
+        constexpr Rect treeDisclosure(int depth,int y) {return {8+(depth<TREE_INDENT_LEVELS?depth:TREE_INDENT_LEVELS)*TREE_INDENT,y,TREE_DISCLOSURE_WIDTH,Editor::STUDIO_TREE_ROW_H};}
+        constexpr float TREE_EXPAND_DELAY=.65f;
+        constexpr float TREE_SCROLL_DELAY=.25f,HIERARCHY_POSE_EPSILON=.001f,HIERARCHY_GIMBAL_EPSILON=.00001f;
+        constexpr Rect INSPECTOR_NAME{1016,102,252,28},ENTRY_BOX{16,584,948,36},ENTRY_APPLY{16,650,148,30},ENTRY_CANCEL{172,650,148,30};
+        constexpr Rect PREFAB_OPEN{996,360,272,24},PREFAB_BACK{232,482,140,20},PREFAB_DOCUMENT_SAVE{380,482,140,20},EDIT_PREFAB_ASSET{6,544,168,26};
+        constexpr Rect PREFAB_CHANGES{996,386,272,26},PREFAB_UPDATE{996,418,130,28},PREFAB_REVERT{1134,418,134,28},PREFAB_APPLY{996,452,130,28},PREFAB_UNPACK{1134,452,134,28};
+        constexpr int OVERRIDE_ROWS=3,OVERRIDE_ROW_Y=568,OVERRIDE_ROW_H=30,OVERRIDE_ACTION_X=838,OVERRIDE_ACTION_W=130,OVERRIDE_ACTION_H=26,OVERRIDE_VALUE_LENGTH=Editor::PATH_LENGTH+16;
+        constexpr Rect OVERRIDE_PREVIOUS{652,508,100,28},OVERRIDE_NEXT{756,508,100,28};
+        constexpr Rect CREATE_MATERIAL{996,282,130,28},CHOOSE_MATERIAL{1134,282,130,28},DETACH_MATERIAL{996,320,268,28};
+        constexpr int ASSET_X=188,ASSET_COL_W=390,ASSET_COLS=2,ASSET_PAGE=ASSET_COLS*Editor::STUDIO_ASSET_ROWS;
+        constexpr Rect SEED_MINUS{330,482,24,20},SEED_PLUS{356,482,24,20};
+        constexpr Rect STAIR_MINUS{500,482,24,20},STAIR_PLUS{526,482,24,20};
+        constexpr Rect HOUR_MINUS{644,482,24,20},HOUR_PLUS{670,482,24,20};
+        constexpr Rect GAME_VIEW{726,482,240,20};
+        constexpr int INSPECTOR_X=992,INSPECTOR_TAB_Y=150,INSPECTOR_TAB_W=69,INSPECTOR_TAB_H=28;
+        constexpr int GRID_EXTENT=100,GRID_STEP=1,GRID_MAJOR=10;
+        constexpr int GRID_MINOR_COLOR=0x34383e,GRID_MAJOR_COLOR=0x4a5058,WORLD_BACKGROUND=0x20252d;
+        constexpr float WORLD_CAMERA_HEIGHT=5,WORLD_CAMERA_Z=-12,WORLD_CAMERA_PITCH=20;
+        constexpr int VALUE_X=1100,VALUE_W=92,MINUS_X=1198,PLUS_X=1234,ADJUST_W=28,FIELD_CONTROL_H=26;
+        constexpr Rect DUPLICATE{992,510,132,30},ERASE{1132,510,136,30};
+        constexpr std::array<Rect,4> ADD{{{992,584,132,30},{1132,584,136,30},{992,620,132,30},{1132,620,136,30}}};
+        constexpr int BACKGROUND=0x202020,PANEL=0x303030,HEADER=0x282828,TOOLBAR=0x383838;
+        constexpr int BORDER=0x191919,CONTROL=0x454545,HOVER=0x535353,INPUT=0x222222;
+        constexpr int TEXT=0xe8e8e8,MUTED=0xbcbcbc,DISABLED=0x929292,ACCENT=0x74baff,SELECTION=0x315b80;
+        constexpr int SUCCESS=0xa3d5ad;
+        constexpr int MESSAGE_ROWS_Y=552,MESSAGE_ROW_H=38;
+        constexpr const wchar_t* LANGUAGE_FILE=L".aika-studio-ui";
+        constexpr const wchar_t* JAPANESE_FONT=L"Yu Gothic UI";
+        constexpr const wchar_t* JAPANESE_FONT_FALLBACK=L"Meiryo UI";
+        constexpr float ZOOM_RATE=0.14f,MIN_DISTANCE=2.0f,MAX_DISTANCE=500.0f,FRAME_RADIUS=2.8f;
+        constexpr float PLAYER_FRAME_FACTOR=1.5f;
+        constexpr float MIN_PITCH=-1.4f,MAX_PITCH=1.4f,FAST_MULTIPLIER=3.0f;
+        constexpr float DOUBLE_CLICK_SECONDS=0.35f;
+        constexpr int DOUBLE_CLICK_PIXELS=6;
+        constexpr float GIZMO_PIXELS=88.0f,GIZMO_MIN_PIXELS=12.0f,GIZMO_HIT_PIXELS=8.0f,GIZMO_TIP_HIT_PIXELS=11.0f;
+        constexpr float GIZMO_SHAFT_START=0.18f,GIZMO_EPSILON=0.0001f;
+        constexpr int GIZMO_LINE=3,GIZMO_OUTLINE=5,GIZMO_TIP=10,GIZMO_TIP_HALF=5,GIZMO_LABEL=14,GIZMO_CENTER=4;
+        constexpr std::array<int,3> GIZMO_COLORS{{0xf08080,0x85dfa0,0x82bbff}};
+        constexpr int GIZMO_ACTIVE=0xffd079;
+        constexpr int POINTER_EVENT_BUDGET=64;
+        constexpr int ROTATION_SEGMENTS=64,SCALE_BOX=7;
+        constexpr int COLLIDER_HANDLE=6,COLLIDER_HIT=10;
+        constexpr float ROTATION_PLANE_EPSILON=0.12f,SCALE_DRAG_RATE=0.8f,TRANSFORM_FRAME_FACTOR=1.4f;
+        constexpr float SCALE_CENTER_DIAGONAL=0.70710678f,SCALE_EXPONENT_LIMIT=12.0f,SCALE_HIERARCHY_MARGIN=0.000001f;
+    }
+    namespace ScenePhysics
+    {
+        constexpr float BODY_RADIUS=0.35f,BODY_HEIGHT=1.8f;
+        constexpr float SKIN=0.001f,EPSILON=0.00001f,MIN_FLOOR_Y=0.6f;
+        constexpr int SLIDE_STEPS=4;
+    }
     constexpr int COLOR_BIT_DEPTH = 32;
-    constexpr const wchar_t* WINDOW_TITLE = L"lillte cloud mage";
+    constexpr int MSAA_SAMPLES = 4;
+    constexpr int MSAA_SAMPLES_LOW_VRAM = 2;
+    constexpr int MSAA_QUALITY = 0;
+    constexpr unsigned long long DISCRETE_VRAM_THRESHOLD_BYTES = 1024ULL * 1024ULL * 1024ULL;
+    constexpr const wchar_t* GAME_TITLE = L"魔法使いの秘密";
+    constexpr const wchar_t* GAME_TITLE_VI = L"Bí mật của phù thủy";
+    constexpr const wchar_t* WINDOW_TITLE = GAME_TITLE;
+
+    // Cảnh 3D có thể giảm cỡ; chữ và thao tác chuột luôn ở bộ đệm gốc.
+    namespace Effects
+    {
+        constexpr bool PREFER_FPS = false, POST_PROCESS = true, OPTIMIZE_SKY = true;
+        constexpr int PIXEL_BUDGET = 1920 * 1080;
+        constexpr int CONSTANT_SLOT = 8, GALAXY_CONSTANT_SLOT = 9;
+        constexpr int BLOOM_DIVISOR = 4;
+        constexpr float BLOOM_THRESHOLD = 0.85f, BLOOM_KNEE = 0.35f;
+        constexpr float BLOOM_STRENGTH = 0.12f, EXPOSURE = 1.0f, TONE_STRENGTH = 0.25f;
+        constexpr float SHARPEN = 0.15f, SKY_SCALE = 0.5f;
+        constexpr float BUTTERFLY_NEAR_DISTANCE = 25.0f;
+        constexpr int BUTTERFLY_NEAR_HZ = 30, BUTTERFLY_FAR_HZ = 15, BUTTERFLY_POSE_PHASES = 8;
+        constexpr int LOADING_STEPS = 21;
+        constexpr const wchar_t* EXTRACT_SHADER = L"assets/shaders/post_extract.pso";
+        constexpr const wchar_t* BLUR_SHADER = L"assets/shaders/post_blur.pso";
+        constexpr const wchar_t* COMPOSITE_SHADER = L"assets/shaders/post_composite.pso";
+        constexpr const wchar_t* GALAXY_VERTEX = L"assets/shaders/galaxy.vso";
+        constexpr const wchar_t* GALAXY_PIXEL = L"assets/shaders/galaxy.pso";
+        constexpr const wchar_t* SKY_BASE_SHADER = L"assets/shaders/sky_base.pso";
+        constexpr const wchar_t* SKY_DETAIL_SHADER = L"assets/shaders/sky_detail.pso";
+    }
 
     // Hai đường mô phỏng dùng chung một bước để kết quả đáp không tùy FPS.
     constexpr double PHYSICS_DT = 1.0 / 60.0;
     constexpr float MAX_DT = 0.05f;
+    constexpr int DEV_PANEL_X = 620, DEV_PANEL_Y = 24, DEV_PANEL_W = WINDOW_W-DEV_PANEL_X-24;
+    constexpr int DEV_TAB_Y = DEV_PANEL_Y+64, DEV_TAB_H = 36;
+    constexpr int DEV_ROW_Y = 136, DEV_ROW_H = 39;
+    constexpr int DEV_TRACK_X = 1000, DEV_TRACK_W = 216;
+    constexpr int DEV_MAX_SEED = 9999;
+    constexpr int DEV_TAB_COUNT = 4;
+    constexpr float DEV_MAX_GALAXY_SPEED = 0.30f;
+    namespace Ui
+    {
+        constexpr int SAFE=24, RADIUS=12;
+        constexpr int PANEL=0x111b2c, SURFACE=0x1c2940, HOVER=0x263750, BORDER=0x5f718b;
+        constexpr int TEXT=0xf2f3f7, MUTED=0xb7c2d2, GOLD=0xf4d39b, GOLD_DARK=0x2d261c;
+        constexpr int SUCCESS=0xa7d4bd, WARNING=0xeaa89e, LAVENDER=0xc4b8ed;
+        constexpr int CAPTION_SIZE=13, METRIC_SIZE=32;
+    }
 
     // ===== Nhảy và bay =====
     constexpr float JUMP_VY = 11.4f;
@@ -78,6 +255,30 @@ namespace Config
     constexpr float CLOUD_TOP_OFFSET = 4.0f;
     constexpr float CLOUD_BOTTOM_OFFSET = -8.0f;
     constexpr float CLOUD_CONTACT_EPSILON = 0.0001f;
+    constexpr int REST_ISLAND_ID = 9;
+    constexpr int SLIDING_CLOUD_ID = 13;
+    constexpr int TRIAL_FIRST_ID = 10;
+    constexpr int TRIAL_LAST_ID = 14;
+    constexpr float REST_TOP = 2.4f;
+    constexpr float REST_DROP = 18.0f;
+    constexpr float REST_BENCH_X = -5.5f;
+    constexpr float REST_BENCH_Z = -6.0f;
+    constexpr float REST_BENCH_HALF_W = 2.2f;
+    constexpr float REST_BENCH_HALF_D = 0.8f;
+    constexpr float REST_BENCH_SEAT = 3.0f;
+    constexpr float REST_BENCH_BACK = 3.8f;
+    constexpr float REST_BENCH_BACK_HALF_D = 0.15f;
+    constexpr float REST_NOTE_RADIUS = 4.0f;
+    constexpr float SLIDING_AMPLITUDE = 3.0f;
+    constexpr float SLIDING_PERIOD = 8.0f;
+    constexpr int REST_GRASS_COLOR = 0x7ea68c;
+    constexpr int REST_STONE_COLOR = 0x7882a1;
+    constexpr int REST_PATH_COLOR = 0xd6d4cc;
+    constexpr int REST_WOOD_COLOR = 0x795875;
+    constexpr int REST_LAMP_COLOR = 0xffd39b;
+    constexpr float REST_LAMP_X = 11.0f;
+    constexpr float REST_LAMP_Z = -7.0f;
+    constexpr float REST_LAMP_HEIGHT = 7.0f;
     constexpr float CLOUD_HEIGHT_GRID_STEP = 0.35f;
     constexpr int CLOUD_HEIGHT_COLS = static_cast<int>(2*CLOUD_HALF_W/CLOUD_HEIGHT_GRID_STEP)+2;
     constexpr int CLOUD_HEIGHT_ROWS = static_cast<int>(2*CLOUD_HALF_D/CLOUD_HEIGHT_GRID_STEP)+2;
@@ -123,6 +324,7 @@ namespace Config
     // Chỉ dùng mặt đủ thoải để đứng. Loại vách nghiêng trên 45 độ.
     constexpr float CLOUD_MAX_LANDING_SLOPE_SQUARED = 1.0f;
     constexpr int CLOUD_DECOR_PER_PLATFORM = 2;
+    constexpr bool CLOUD_DECOR_ENABLED = false;
     constexpr float CLOUD_DECOR_SIDE = 44.0f;
     constexpr float CLOUD_SCENERY_CLEARANCE = 32.0f;
     constexpr float CLOUD_DECOR_SIDE_VARIATION = 4.0f;
@@ -133,8 +335,75 @@ namespace Config
     constexpr float CLOUD_DECOR_DOWN = -8.0f;
     constexpr float DESPAWN_BEHIND = 40.0f;
     // Chừa thêm ô cho mây mới sinh và phần mép còn trong tầm người chơi.
-    constexpr int STAIR_COUNT = 40;
+    constexpr int STAIR_COUNT = 50;
     constexpr int CLOUD_POOL_SIZE = STAIR_COUNT;
+    enum class CloudMotion { Static, Sine, Triangle, DoublePulse, Irregular };
+    struct StepProfile
+    {
+        CloudMotion motion;
+        float amplitude,period,phase,collapseSeconds;
+        bool fades,colorCycle;
+        const wchar_t* name;
+        const wchar_t* hint;
+    };
+    constexpr float FADE_CYCLE = 6.0f;
+    constexpr float FADE_SOLID_FRACTION = 0.65f;
+    constexpr float FADE_OCCUPANT_GRACE = 0.20f;
+    constexpr int CHECKPOINT_INTERVAL = 5;
+    constexpr std::array<StepProfile,STAIR_COUNT> LEVEL_STEPS{{
+        {CloudMotion::Static,0.000f,0.000f,0.000f,0.000f,false,false,L"Khởi hành",L"WASD để chạy, chuột để nhìn quanh."},
+        {CloudMotion::Static,0.000f,0.000f,0.000f,0.000f,false,false,L"Nhảy thẳng",L"Lấy đà rồi bấm Space để bật nhảy."},
+        {CloudMotion::Static,0.000f,0.000f,0.000f,0.000f,false,false,L"Lệch phải",L"Giữ D hoặc chỉnh góc chạy trước khi bật."},
+        {CloudMotion::Static,0.000f,0.000f,0.000f,0.000f,false,false,L"Lệch trái",L"Giữ A để chỉnh hướng trên không."},
+        {CloudMotion::Static,0.000f,0.000f,0.000f,0.000f,false,false,L"Điểm nghỉ",L"Đáp vững để lưu điểm hồi sinh."},
+        {CloudMotion::Static,0.000f,0.000f,0.000f,0.000f,false,false,L"Bệ rộng",L"Có chỗ để lấy đà và căn camera."},
+        {CloudMotion::Static,0.000f,0.000f,0.000f,0.000f,false,false,L"Lấy đà",L"Chạy một đoạn để đầy thanh đà."},
+        {CloudMotion::Static,0.000f,0.000f,0.000f,0.000f,false,false,L"Nhảy đôi",L"Thả rồi bấm Space lần hai để lên cao."},
+        {CloudMotion::Static,0.000f,0.000f,0.000f,0.000f,false,false,L"Đọc đường",L"Quan sát bệ tiếp theo trước khi nhảy."},
+        {CloudMotion::Static,0.000f,0.000f,0.000f,0.000f,false,false,L"Đảo nghỉ",L"Ghé ghế đọc ghi chép, chuẩn bị đi tiếp."},
+        {CloudMotion::Static,0.000f,0.000f,0.000f,3.000f,false,false,L"Mây sắp tan",L"Mây tan sau khi đáp. Giữ nhịp đi tiếp."},
+        {CloudMotion::Static,0.000f,0.000f,0.000f,3.000f,false,false,L"Nối cú nhảy",L"Quan sát cảnh báo, rời bệ trước khi tan."},
+        {CloudMotion::Static,0.000f,0.000f,0.000f,0.000f,false,false,L"Bệ quan sát",L"Chờ xem mây trượt rồi chọn lúc bật."},
+        {CloudMotion::Sine,3.000f,8.000f,0.000f,0.000f,false,false,L"Mây trượt chậm",L"Chọn lúc mây tới gần để bật nhảy."},
+        {CloudMotion::Static,0.000f,0.000f,0.000f,0.000f,false,false,L"Điểm nghỉ",L"Đáp vững để lưu và bắt đầu chặng mới."},
+        {CloudMotion::Sine,3.000f,4.500f,0.000f,0.000f,false,false,L"Qua lại",L"Đọc quỹ đạo sáng và chọn nhịp nhảy."},
+        {CloudMotion::Sine,3.000f,4.500f,0.500f,0.000f,false,false,L"Qua lại lệch pha",L"Chờ mây quay về phía đường đi."},
+        {CloudMotion::Sine,3.000f,4.000f,0.000f,0.000f,false,false,L"Giữ nhịp",L"Quan sát điểm đảo chiều trước khi bật."},
+        {CloudMotion::Sine,3.000f,3.500f,0.500f,0.000f,false,false,L"Lệch pha",L"Mây sau đi khác nhịp với mây trước."},
+        {CloudMotion::Static,0.000f,0.000f,0.000f,0.000f,false,false,L"Điểm nghỉ",L"Đứng lại nhìn đường rồi đi tiếp."},
+        {CloudMotion::Sine,3.000f,3.000f,0.000f,0.000f,false,false,L"Đổi pha",L"Chờ khoảng trống ngang thu hẹp."},
+        {CloudMotion::Sine,3.000f,3.000f,0.500f,0.000f,false,false,L"Đối nhịp",L"Quan sát cả điểm bật và điểm đáp."},
+        {CloudMotion::Sine,2.600f,2.200f,0.000f,0.000f,false,false,L"Nhịp nhanh",L"Giữ Shift khi cần thêm tầm ngang."},
+        {CloudMotion::Sine,2.600f,2.200f,0.500f,0.000f,false,false,L"Nhịp nhanh lệch pha",L"Canh thời điểm thay vì nhảy liên tục."},
+        {CloudMotion::Static,0.000f,0.000f,0.000f,0.000f,false,false,L"Điểm nghỉ",L"Điểm thử lại cho đoạn nhịp nhanh."},
+        {CloudMotion::Sine,2.400f,2.000f,0.000f,0.000f,false,false,L"Cửa sổ ngắn",L"Chọn lúc mây ở gần đường nhảy."},
+        {CloudMotion::Sine,2.200f,1.800f,0.500f,0.000f,false,false,L"Căn đúng nhịp",L"Giữ vững hướng và canh lần nhảy đôi."},
+        {CloudMotion::Static,0.000f,0.000f,0.000f,0.000f,false,false,L"Khoảng lặng",L"Đứng nghỉ và xem đoạn tiếp theo."},
+        {CloudMotion::Sine,2.200f,1.800f,0.000f,0.000f,false,false,L"Thử nhịp",L"Dấu đáp cho biết điểm chạm dự kiến."},
+        {CloudMotion::Static,0.000f,0.000f,0.000f,0.000f,false,false,L"Điểm nghỉ",L"Chuẩn bị cho các kiểu chuyển động mới."},
+        {CloudMotion::Triangle,3.000f,3.000f,0.000f,0.000f,false,false,L"Đổi hướng",L"Mây đảo chiều rõ ở hai đầu quỹ đạo."},
+        {CloudMotion::Triangle,3.000f,3.000f,0.500f,0.000f,false,false,L"Đổi hướng lệch pha",L"Chờ đầu mây quay lại phía mình."},
+        {CloudMotion::Triangle,2.600f,2.600f,0.250f,0.000f,false,false,L"Đảo chiều nhanh",L"Đừng chỉ nhảy theo hướng mây vừa đi."},
+        {CloudMotion::DoublePulse,2.400f,2.800f,0.000f,0.000f,false,false,L"Nhịp đôi",L"Hai lượt ngắn rồi có khoảng nghỉ."},
+        {CloudMotion::Static,0.000f,0.000f,0.000f,0.000f,false,false,L"Điểm nghỉ",L"Đáp vững trước đoạn mây có giới hạn."},
+        {CloudMotion::Sine,2.400f,2.400f,0.000f,2.800f,false,false,L"Trượt và tan",L"Đọc nhịp rồi rời bệ trong thời gian báo."},
+        {CloudMotion::Sine,2.400f,2.200f,0.500f,2.800f,false,false,L"Trượt và tan",L"Lấy đà ngay khi đã đáp vững."},
+        {CloudMotion::Sine,2.400f,2.200f,0.500f,2.800f,false,false,L"Nối nhịp",L"Có thể nhảy đôi để sửa đường bay."},
+        {CloudMotion::Sine,2.400f,2.200f,0.000f,0.000f,false,false,L"Đối nhịp",L"Mây quay ngược nhịp với bệ vừa rời."},
+        {CloudMotion::Static,0.000f,0.000f,0.000f,0.000f,false,false,L"Điểm nghỉ",L"Chặng cuối ở phía trước. Có thể nghỉ."},
+        {CloudMotion::Irregular,2.600f,2.500f,0.000f,0.000f,false,false,L"Nhịp không đều",L"Đọc chuyển động thay vì đếm đều."},
+        {CloudMotion::Irregular,2.400f,2.200f,0.250f,0.000f,false,false,L"Đổi tốc độ",L"Quan sát lúc mây chậm lại."},
+        {CloudMotion::Irregular,2.200f,2.000f,0.000f,0.000f,false,false,L"Đọc tín hiệu",L"Có thể đứng đây chờ mây tiếp theo sáng."},
+        {CloudMotion::Sine,2.400f,2.400f,0.000f,0.000f,true,false,L"Mây ẩn hiện",L"Chỉ đáp khi mây sáng; viền đỏ là mây mờ."},
+        {CloudMotion::Static,0.000f,0.000f,0.000f,0.000f,false,false,L"Điểm nghỉ cuối",L"Đáp để lưu trước đoạn kết."},
+        {CloudMotion::Sine,2.200f,2.000f,0.000f,2.200f,false,false,L"Mây đuổi",L"Thời gian ngắn hơn, luôn có cảnh báo."},
+        {CloudMotion::Sine,2.400f,2.200f,0.500f,0.000f,false,true,L"Đổi sắc nhịp",L"Màu viền đổi theo nhịp; mặt mây luôn đáp được."},
+        {CloudMotion::DoublePulse,2.400f,2.600f,0.000f,0.000f,false,false,L"Tổng hợp nhịp đôi",L"Chờ khoảng nghỉ để lấy đà."},
+        {CloudMotion::Irregular,2.200f,2.400f,0.000f,2.800f,false,false,L"Thử thách cuối",L"Chú ý thời gian tan rồi tới bệ đích."},
+        {CloudMotion::Static,0.000f,0.000f,0.000f,0.000f,false,false,L"Đích 50",L"Đáp vững để hoàn thành bản thử."},
+    }};
+    constexpr bool isCheckpointStair(int stair) { return stair>1 && stair<STAIR_COUNT && stair%CHECKPOINT_INTERVAL==0; }
+    constexpr const StepProfile& stepProfile(int stair) { return LEVEL_STEPS[stair<1?0:stair>STAIR_COUNT?STAIR_COUNT-1:stair-1]; }
     struct StairDifficulty
     {
         int lastStair;
@@ -145,17 +414,29 @@ namespace Config
         StairDifficulty{9, 24.0f, 26.0f, 2.2f, 2.8f},
         StairDifficulty{20, 28.0f, 31.0f, 3.0f, 3.6f},
         StairDifficulty{30, 33.0f, 36.0f, 3.7f, 4.3f},
-        StairDifficulty{40, 38.0f, 41.0f, 4.4f, 5.0f}
+        StairDifficulty{50, 33.0f, 36.0f, 3.7f, 4.3f}
     };
+    constexpr StairDifficulty TRIAL_DIFFICULTY{15,24.0f,26.0f,2.2f,2.6f};
+    constexpr StairDifficulty RHYTHM_DIFFICULTY{50,27.0f,30.0f,2.8f,3.2f};
     constexpr const StairDifficulty& stairDifficulty(int stair)
     {
+        // Cụm học căn nhịp có khoảng nhảy dễ hơn trước khi trở lại đường chính.
+        if(stair>=TRIAL_FIRST_ID+1 && stair<=TRIAL_LAST_ID+1) return TRIAL_DIFFICULTY;
+        if((stair>=36 && stair<=39) || stair>=46) return RHYTHM_DIFFICULTY;
         for (const auto& stage : STAIR_DIFFICULTY)
             if (stair <= stage.lastStair) return stage;
         return STAIR_DIFFICULTY.back();
     }
-    constexpr float STAIR_HEADING_LIMIT = 0.75f;
-    constexpr float STAIR_TURN_MAX = 0.40f;
-    constexpr float CLOUD_DRAW_DISTANCE = 170.0f;
+    constexpr float STAIR_HEADING_LIMIT = 1.0f;
+    constexpr float STAIR_HEADING_MIN = 0.45f;
+    constexpr float STAIR_TURN_MAX = 1.25f;
+    constexpr int STAIR_BEND_MIN_STEPS = 2;
+    constexpr int STAIR_BEND_MAX_STEPS = 4;
+    constexpr float STAIR_TUTORIAL_HEADING = 0.55f;
+    constexpr float CLOUD_DRAW_DISTANCE = 220.0f;
+    constexpr float CLOUD_CULL_RADIUS = 16.0f;
+    constexpr float STEP_SIGNAL_OFFSET = 0.08f;
+    constexpr float STEP_SIGNAL_FADE_START = 55.0f, STEP_SIGNAL_FADE_END = 130.0f;
     constexpr int MOTH_STAIR = 10;
     constexpr int MOTH_CLOUD_ID = MOTH_STAIR - 1;
     constexpr int MOTH_LAST_STAIR = 20;
@@ -188,34 +469,64 @@ namespace Config
     constexpr float MOTH_SCALE = 15.0f;
     constexpr int MOTH_COLOR = 0xbcb4ff;
     constexpr int MOTH_TITLE_Y = 118;
-    constexpr float WIND_RANGE = 65.0f;
-    constexpr float WIND_AIM_RADIUS = 8.0f;
-    constexpr float WIND_PLACE_DISTANCE = 23.0f;
-    constexpr float WIND_MAX_OFFSET = 44.0f;
-    constexpr float WIND_RESPONSE = 1.7f;
-    constexpr int WIND_COLOR = 0x7fe9ed;
-    constexpr int WIND_ACTIVE_COLOR = 0xffd27f;
-    constexpr int WIND_HUD_Y = 50;
-    constexpr float WIND_RING_RADIUS = 4.0f;
-    constexpr int WIND_RING_SEGMENTS = 36;
-    constexpr float WIND_RING_HEIGHT = 0.2f;
-    constexpr float WIND_BEAM_HEIGHT = 1.5f;
-    constexpr float WIND_PULSE_RATE = 3.0f;
-    constexpr int WIND_BEAM_SEGMENTS = 14;
-    constexpr float WIND_BEAM_SWIRL = 0.45f;
-    constexpr float WIND_GOAL_HEIGHT = 3.0f;
-    constexpr float WIND_GOAL_RADIUS = 0.75f;
-    constexpr int WIND_GOAL_DIVISIONS = 12;
-    constexpr int WIND_AIM_CROSS_SIZE = 5;
-    static_assert(CLOUD_POOL_SIZE >= STAIR_COUNT, "Bộ đệm phải chứa đủ 40 bậc");
+    constexpr int ENV_RUNE_SEGMENTS = 36;
+    constexpr float GOAL_HEIGHT = 3.0f;
+    constexpr float GOAL_RADIUS = 0.75f;
+    constexpr int GOAL_DIVISIONS = 12;
+    static_assert(CLOUD_POOL_SIZE >= STAIR_COUNT, "Bo dem phai chua du cac bac");
+
+    namespace Ocean
+    {
+        constexpr bool ENABLED=true;
+        constexpr int FIRST_STAIR=21,LAST_STAIR=30,ANCHORS=LAST_STAIR-FIRST_STAIR+1;
+        constexpr float SIDE_MARGIN=220,TOP_MARGIN=56,BOTTOM_MARGIN=8,EDGE_BLEND=18,VERTICAL_BLEND=8;
+        constexpr float VOID_START=14,VOID_END=48,FOG_START=22,FOG_END=118;
+        constexpr int SCHOOL_SIZE=6,SCHOOLS=6,RAYS=3,SHARKS=1,FISH_COUNT=SCHOOL_SIZE*SCHOOLS+RAYS+SHARKS,POSE_PHASES=4;
+        constexpr int SHARK_SPECIES=3,SHARK_ANCHOR=4;
+        // Thân khổng lồ ở cao hơn đường nhảy, giữ rõ dáng khi nhìn xa ngang sườn.
+        constexpr float SHARK_LENGTH=360,SHARK_DISTANCE=390,SHARK_RATE=.025f,SHARK_PHASE=1.5707963f;
+        constexpr float SHARK_SIDE=110,SHARK_SIDE_RADIUS=10,SHARK_DEPTH_RADIUS=36,SHARK_FORWARD=8,SHARK_HEIGHT=36,SHARK_BOB=1.8f,SHARK_BOB_RATE=.6f;
+        constexpr float SHARK_FOG_START=35,SHARK_FOG_END=380;
+        constexpr int DUST_COUNT=240,ANIMATION_FPS=240,POSE_HZ=30;
+        constexpr int BUBBLE_COUNT=80,BUBBLE_TEXTURE_SIZE=64;
+        constexpr float BUBBLE_RADIUS=.20f,BUBBLE_RADIUS_VARIATION=.42f,BUBBLE_DISTANCE=95;
+        constexpr float BUBBLE_BOTTOM=12,BUBBLE_HEIGHT=43,BUBBLE_RISE=1.4f,BUBBLE_RISE_VARIATION=.9f;
+        constexpr float BUBBLE_SIDE=9,BUBBLE_SIDE_VARIATION=19,BUBBLE_DEPTH=8,BUBBLE_SWAY=1.4f,BUBBLE_SWAY_RATE=.65f;
+        constexpr float BUBBLE_ALPHA_DAY=.85f,BUBBLE_ALPHA_NIGHT=.80f;
+        constexpr float MOON_MIN_HEIGHT=.22f,MOON_SHAFT_STRENGTH=2.4f;
+        constexpr float FISH_DISTANCE=125,DUST_DISTANCE=94,DUST_SIZE=.12f,DUST_SIZE_VARIATION=.20f,DUST_RISE=.0015f;
+        constexpr float SWIM_RATE=.22f,SCHOOL_SIDE=19,RAY_SIDE=28,SCHOOL_FORWARD=12;
+        constexpr float SCHOOL_RADIUS=6,SCHOOL_DEPTH_RADIUS=12,RAY_RADIUS=11,RAY_DEPTH_RADIUS=18;
+        constexpr float SCHOOL_HEIGHT=5.5f,RAY_HEIGHT=11,HEIGHT_WAVE=3,HEIGHT_RATE=.63f;
+        constexpr float GROUP_PHASE=1.71f,MEMBER_PHASE=2.4f,MEMBER_WIDTH=3.6f,MEMBER_TRAIL=3,MEMBER_HEIGHT=.8f;
+        constexpr float ROLL=.08f,FISH_ALPHA_START=.02f,SEA_HIDE_AMOUNT=.98f,VEIL_DAY=.035f,VEIL_NIGHT=.07f;
+        constexpr std::array<float,4> MODEL_LENGTH{{2.5f,2.4f,7.f,SHARK_LENGTH}};
+        constexpr std::array<float,4> ANIMATION_SPEED{{1,1,1,.30f}};
+        constexpr std::array<const wchar_t*,4> MODELS{{L"assets/models/ocean/clownfish-base.mv1",L"assets/models/ocean/cardinalfish-base.mv1",L"assets/models/ocean/stingray-base.mv1",L"assets/models/ocean/reef-shark-base.mv1"}};
+        constexpr const wchar_t* SHADER=L"assets/shaders/ocean.pso";
+        constexpr const wchar_t* VEIL_SHADER=L"assets/shaders/ocean_veil.pso";
+        constexpr int CONSTANT_SLOT=7;
+        constexpr std::array<float,3> DAY_FOG{{.045f,.24f,.31f}},NIGHT_FOG{{.012f,.052f,.105f}};
+        constexpr float DAY_AMBIENT=.48f,NIGHT_AMBIENT=.28f,CAUSTIC_DAY=.15f,CAUSTIC_NIGHT=.045f;
+        constexpr float NIGHT_DIFFUSE=.42f;
+    }
+
+    namespace OceanSound
+    {
+        constexpr std::array<const wchar_t*, 2> FILES{{
+            L"assets/sounds/ocean/underwater-bed.wav", L"assets/sounds/ocean/bubble-stream.wav"}};
+        constexpr std::array<float, 2> VOLUMES{{150, 105}};
+        constexpr std::array<float, 2> DEPTH_ATTENUATION{{0.25f, 0.70f}};
+        constexpr float FADE_SECONDS = 0.85f;
+    }
 
     // ===== Camera =====
     constexpr float FULL_TURN = 6.2831853f;
     constexpr float CAMERA_DISTANCE = 14.0f;
     constexpr float CAMERA_LOOK_Y = 2.1f;
     constexpr float CAMERA_LOOK_AHEAD = 2.6f;
-    constexpr float CAMERA_START_PITCH = 0.37f;
-    constexpr float CAMERA_MIN_PITCH = 0.20f;
+    constexpr float CAMERA_START_PITCH = 0.22f;
+    constexpr float CAMERA_MIN_PITCH = -1.30f;
     constexpr float CAMERA_MAX_PITCH = 1.25f;
     constexpr float CAMERA_MOUSE_SENSITIVITY = 0.0035f;
     constexpr float CAMERA_FOLLOW_RATE = 18.0f;
@@ -229,28 +540,77 @@ namespace Config
     // ===== Môi trường =====
     constexpr int BG_COLOR = 0x2b3a7a;
     constexpr int FOG_COLOR = 0x2b3a7a;
-    constexpr float FOG_START = 60.0f;
-    constexpr float FOG_END = 230.0f;
-    constexpr int SEA_COLOR = 0x1d2c5a;
-    constexpr float SEA_HALF_SIZE = 600.0f;
-    constexpr int MOON_COLOR = 0xfff6d5;
-    constexpr float MOON_RADIUS = 8.0f;
-    constexpr float MOON_OFFSET_X = -50.0f;
-    constexpr float MOON_Y = 80.0f;
-    constexpr float MOON_OFFSET_Z = 200.0f;
-    constexpr int STAR_COUNT = 800;
-    constexpr float STAR_X_RANGE = 250.0f;
-    constexpr float STAR_Y_MIN = 10.0f;
-    constexpr float STAR_Y_MAX = 200.0f;
-    constexpr float STAR_Z_MIN = -100.0f;
-    constexpr float STAR_Z_MAX = 300.0f;
-    constexpr float STAR_X_FOLLOW = 1.0f;
-    constexpr unsigned int STAR_SEED = 12345u;
-    // PointsMaterial size 1.3 của bản Three.js (tính theo pixel, có sizeAttenuation).
-    // Render::init quy ra cạnh hình vuông thế giới = 1.3 * tan(FOV/2) (~0.91 ở FOV 70)
-    // để sao to bằng bản gốc, và vẫn khớp nếu CAMERA_FOV_DEG đổi.
-    constexpr float STAR_POINT_SIZE_THREE = 1.3f;
-
+    constexpr float FOG_START = 155.0f;
+    constexpr float FOG_END = 380.0f;
+    // Trời dùng giờ mô phỏng: mở đầu hoàng hôn, lên cao dần sang đêm.
+    constexpr const wchar_t* SKY_SHADER_PATH = L"assets/shaders/sky.pso";
+    constexpr const wchar_t* CLOUD_VERTEX_SHADER_PATH = L"assets/shaders/cloud.vso";
+    constexpr const wchar_t* CLOUD_PIXEL_SHADER_PATH = L"assets/shaders/cloud.pso";
+    constexpr const wchar_t* SEA_VERTEX_SHADER_PATH = L"assets/shaders/sea.vso";
+    constexpr const wchar_t* SEA_PIXEL_SHADER_PATH = L"assets/shaders/sea.pso";
+    constexpr int SEA_SHADER_CONSTANT_SLOT = 5;
+    constexpr int CLOUD_SHADER_CONSTANT_SLOT = 6;
+    constexpr std::array<float,4> CLOUD_SHADER_CROWN{0.995f,0.998f,1.0f,1};
+    constexpr std::array<float,4> CLOUD_SHADER_UNDERSIDE{0.62f,0.74f,0.93f,1};
+    constexpr std::array<float,4> CLOUD_SHADER_SHAPE{-4.8f,2.4f,0.45f,0.18f};
+    constexpr std::array<float,4> CLOUD_SHADER_NIGHT_TINT{0.58f,0.68f,0.92f,1};
+    constexpr int SKY_CONSTANT_SLOT = 4;
+    constexpr float SKY_START_HOUR = 17.25f;
+    constexpr float SKY_HOURS_PER_SECOND = 0.008f;
+    constexpr float SKY_CLIMB_HOURS = 1.2f;
+    constexpr float SKY_SUMMIT_HEIGHT = 140.0f;
+    constexpr float SKY_ALTITUDE_SCALE = 12.0f;
+    constexpr float SKY_CLOUD_COVERAGE = 0.48f;
+    constexpr float SKY_NIGHT_CLOUD_COVERAGE = 0.0f;
+    constexpr float SKY_GALAXY_INTENSITY = 0.85f;
+    // Trong vòm: RADIUS chỉnh độ rộng dải, AXIS_RATIO chỉnh độ rải hạt quanh dải.
+    constexpr float SKY_GALAXY_RADIUS = 1.05f;
+    constexpr float SKY_GALAXY_AXIS_RATIO = 0.20f;
+    constexpr float SKY_GALAXY_DIRECTION_X = 0.0f;
+    constexpr float SKY_GALAXY_DIRECTION_Y = 0.139173f;
+    constexpr float SKY_GALAXY_DIRECTION_Z = 0.990268f;
+    constexpr float SKY_GALAXY_TILT = 0.14f;
+    constexpr int SKY_GALAXY_PARTICLES = 2000;
+    constexpr unsigned SKY_GALAXY_SEED = 7319;
+    constexpr int SKY_NOISE_SIZE = 256;
+    constexpr int SKY_NOISE_Z_OFFSET_X = 37;
+    constexpr int SKY_NOISE_Z_OFFSET_Y = 17;
+    constexpr float SKY_DOME_NEAR_RADIUS = 90.0f;
+    constexpr float SKY_DOME_MID_RADIUS = 170.0f;
+    constexpr float SKY_DOME_FAR_RADIUS = 280.0f;
+    constexpr float SKY_DOME_BAND_FRACTION = 0.78f;
+    constexpr float SKY_DOME_BAND_LIFT = 0.08f;
+    constexpr float SKY_DOME_RIPPLE_RATIO = 0.15f;
+    constexpr float SKY_DOME_BAND_WIDTH_RATIO = 0.35f;
+    constexpr float SKY_GALAXY_ROTATION_RATE = 0.09f;
+    constexpr float SKY_GALAXY_DUST_ROTATION_RATIO = 0.35f;
+    constexpr float SKY_GALAXY_PARTICLE_SIZE = 0.65f;
+    constexpr float SKY_GALAXY_PARTICLE_ALPHA = 0.22f;
+    constexpr int SKY_GALAXY_COLOR_INSIDE = 0xffd5aa;
+    constexpr int SKY_GALAXY_COLOR_OUTSIDE = 0x91baff;
+    constexpr float SKY_WIND_X = 0.012f;
+    constexpr float SKY_WIND_Z = 0.004f;
+    constexpr float SKY_SUN_AZIMUTH = 2.85f;
+    constexpr float SKY_RAINBOW_STRENGTH = 0.18f;
+    struct SkyKeyframe { float hour; int top, horizon, bottom, sun; };
+    constexpr std::array SKY_KEYFRAMES{
+        SkyKeyframe{0,0x030612,0x0b1328,0x040710,0x5c7299},
+        SkyKeyframe{5,0x0e1936,0x3f2d4d,0x0d101f,0xff8a57},
+        SkyKeyframe{6.5f,0x285699,0xf7a268,0x473640,0xffd28a},
+        SkyKeyframe{9,0x1d6cd1,0x98cef5,0x5d7d96,0xfff4d6},
+        SkyKeyframe{12,0x1258bf,0x88c7f7,0x6d8fa8,0xfffbe8},
+        SkyKeyframe{16,0x1f64c2,0xa3cff0,0x667f94,0xfff0c4},
+        SkyKeyframe{18,0x213166,0xf27a46,0x3b2630,0xff9b4d},
+        SkyKeyframe{19.5f,0x0a122b,0x332642,0x0b0e1a,0x8c566e},
+        SkyKeyframe{24,0x030612,0x0b1328,0x040710,0x5c7299}
+    };
+    constexpr int SEA_COLOR = 0x1d355c;
+    constexpr float SEA_HALF_SIZE = 1800.0f;
+    constexpr float SEA_HAZE_DENSITY = 0.0025f;
+    constexpr float SEA_WAVE_AMPLITUDE = 0.025f;
+    constexpr std::array<float,3> SEA_DAY_COLOR{0.12f,0.24f,0.40f};
+    constexpr std::array<float,3> SEA_SUNSET_COLOR{0.19f,0.20f,0.35f};
+    constexpr std::array<float,3> SEA_NIGHT_COLOR{0.05f,0.09f,0.18f};
     // Cảnh mẫu bên đường: bố trí theo bậc, dùng chung mesh tạo lúc khởi tạo.
     struct EnvironmentSite { int cloudId; float side; float scale; };
     constexpr std::array ENVIRONMENT_SITES{
@@ -324,7 +684,6 @@ namespace Config
     constexpr RgbF FILL_LIGHT_DIFFUSE{ 0.55f, 0.6f, 0.8f };
     // Ambient của DxLib làm mọi thứ xám đều nên giữ thấp.
     constexpr RgbF GLOBAL_AMBIENT{ 0.12f, 0.13f, 0.18f };
-    constexpr int SPHERE_DIV_MOON = 24;
 
     // ===== Mô hình phù thủy =====
     constexpr const wchar_t* WITCH_MODEL_PATH = L"assets/models/witch_inplace.x";
@@ -352,6 +711,7 @@ namespace Config
     constexpr float BUTTERFLY_BANK = 0.18f;
     constexpr float BUTTERFLY_PHASE = 1.73f;
     constexpr float BUTTERFLY_DRAW_DISTANCE = 75.0f;
+    constexpr float BUTTERFLY_CULL_RADIUS = 8.0f;
     constexpr int JUMP_GUIDE_X = 18;
     constexpr int JUMP_GUIDE_BOTTOM = 170;
     constexpr int JUMP_GUIDE_LINE_HEIGHT = 26;
@@ -368,6 +728,51 @@ namespace Config
     constexpr float WITCH_RUN_CYCLES_PER_SECOND = 2.8f;
     constexpr float WITCH_RUN_HIP_SWING = 0.52f;
     constexpr float WITCH_RUN_KNEE_BEND = 0.68f;
+    constexpr float WITCH_TOON_OUTLINE_PIXELS = 0.0f;
+    constexpr int WITCH_TOON_RAMP_SIZE=64;
+    constexpr std::array<float,3> WITCH_TOON_RAMP_SHADES{0.72f,0.93f,1.0f};
+    constexpr std::array<float,2> WITCH_TOON_RAMP_BANDS{0.28f,0.64f};
+    constexpr std::array<float,4> WITCH_TOON_OUTLINE_COLOR{0.035f,0.025f,0.07f,1};
+    constexpr std::array<float,4> WITCH_TOON_AMBIENT{0.56f,0.55f,0.62f,1};
+    constexpr std::array<float,4> WITCH_TOON_EMISSION{0.28f,0.26f,0.32f,1};
+    constexpr std::array<float,4> WITCH_TOON_DAY_LIGHT{0.96f,0.95f,1.0f,1};
+    constexpr std::array<float,4> WITCH_TOON_NIGHT_LIGHT{0.62f,0.72f,0.96f,1};
+    constexpr int WITCH_SHADOW_RINGS=5, WITCH_SHADOW_SEGMENTS=32;
+    constexpr float WITCH_SHADOW_RADIUS_X=1.05f, WITCH_SHADOW_RADIUS_Z=1.45f;
+    constexpr float WITCH_SHADOW_MAX_HEIGHT=16.0f, WITCH_SHADOW_HEIGHT_GROWTH=0.045f;
+    constexpr float WITCH_SHADOW_SURFACE_OFFSET=0.035f;
+    constexpr float WITCH_SHADOW_DAY_ALPHA=0.22f, WITCH_SHADOW_NIGHT_ALPHA=0.15f;
+    constexpr float WITCH_SHADOW_SOFTNESS=2.4f;
+    constexpr int WITCH_SHADOW_COLOR=0x161526;
+    constexpr int SHADOW_MAP_SIZE=2048;
+    constexpr int SHADOW_MAP_FALLBACK_SIZE=1024;
+    constexpr float SHADOW_MAP_RANGE_XZ=15.0f, SHADOW_MAP_MIN_Y=-14.0f, SHADOW_MAP_MAX_Y=22.0f;
+    constexpr float SHADOW_MAP_ADJUST_DEPTH=0.0007f;
+    constexpr int WITCH_SILHOUETTE_SHADOW_SIZE=1024;
+    constexpr float WITCH_SILHOUETTE_ORTHO_SIZE=12.5f;
+    constexpr float WITCH_SILHOUETTE_DAY_STRENGTH=0.68f, WITCH_SILHOUETTE_NIGHT_STRENGTH=0.40f;
+
+    namespace Opening
+    {
+        constexpr const wchar_t* LOGO_IMAGE_PATH = L"assets/images/branding/4crown-studio-light.png";
+        constexpr const wchar_t* GAME_TITLE_IMAGE_PATH = L"assets/images/branding/mahoutsukai-no-himitsu-light.png";
+        constexpr int GAME_TITLE_FONT_SIZE=64;
+        constexpr int TITLE_NAME_Y=215;
+        constexpr int INTRO_ART_X=440,INTRO_ART_Y=60,INTRO_ART_W=400,INTRO_ART_H=600;
+        constexpr int STUDIO_ART_X=160,STUDIO_ART_Y=120,STUDIO_ART_W=960,STUDIO_ART_H=480;
+        constexpr float LOGO_SECONDS = 3.6f;
+        constexpr float GAME_TITLE_SECONDS = 2.9f;
+        constexpr float VEIL_OUT_SECONDS = 0.35f;
+        constexpr float VEIL_IN_SECONDS = 0.55f;
+        constexpr float SKIP_GUARD_SECONDS = 0.30f;
+        constexpr int BTN_X = 470, BTN_W = 340, MENU_ITEMS = 5;
+        constexpr int START_BTN_Y = 350, START_BTN_H = 53;
+        constexpr int OCEAN_BTN_Y = 415, DEV_BTN_Y = 471, AUX_BTN_H = 44;
+        constexpr int QUIT_BTN_Y = 527, QUIT_BTN_H = 44;
+        constexpr int MOTION_BTN_Y = 587, MOTION_BTN_H = 34;
+        constexpr int OCEAN_START_STAIR = Ocean::FIRST_STAIR + Ocean::SHARK_ANCHOR;
+        constexpr float OCEAN_START_HOUR = 12.0f;
+    }
 
     // ===== Dấu điểm đáp =====
     // Bao phủ cả cú rơi từ mây cao nhất tới biển.

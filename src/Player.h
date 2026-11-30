@@ -1,6 +1,9 @@
 ﻿#pragma once
 
+#include "Config.h"
+
 class CloudField;
+class ScenePhysics;
 struct Cloud;
 
 // Vector 3 chiều tối giản để logic không cần kiểu VECTOR của DxLib.
@@ -28,21 +31,29 @@ public:
     enum class Motion { Idle, Fly, Jump, Fall, Land, Bounce, Count };
     // Đặt phù thủy đứng yên trên mặt mây có độ cao top.
     void reset(float top);
+    void placeAt(const Vec3& position,int cloudId);
+    void placeForDeveloper(const Vec3& position, int cloudId);
 
     // Giữ hướng đã chọn trên mây khi lấy đà.
     void jump(const Vec3& direction, bool sprint = false);
 
     // collide = false khi đã thua, để phù thủy rơi xuyên qua mây như bản gốc.
-    void update(float dt, const Vec3& direction, const CloudField& clouds, bool collide, int& score, float turn = 0.0f, bool sprint = false);
+    void update(float dt, const Vec3& direction, const CloudField& clouds, bool collide, int& score, float turn = 0.0f, bool sprint = false,const ScenePhysics* physics=nullptr);
 
     bool isBelowSea() const;
 
     // Mô phỏng đường bay với hướng điều khiển giữ nguyên, cùng luật như update().
     // Trả về true và điểm trên mặt mây đầu tiên sẽ đáp; false nếu sẽ rơi biển.
-    bool predictLanding(const Vec3& direction, const CloudField& clouds, LandingMarker& marker) const;
+    bool predictLanding(const Vec3& direction, const CloudField& clouds, LandingMarker& marker,const ScenePhysics* physics=nullptr) const;
+    void releaseSceneSupport();
+    void configureGameplay(Vec3 factors,float doubleJumpFactor,float seaLevel);
+    float seaLevel() const { return seaLevel_; }
 
     // Sau khi thua: chạm mặt biển thì dừng hẳn, để camera không bám theo xuống dưới biển.
     void stopAtSea(float surfaceY);
+    void capturePreviousState();
+    void snapInterpolation();
+    Player interpolated(float alpha) const;
 
     const Vec3& position() const { return pos_; }
     float rotX() const { return rotX_; }
@@ -57,13 +68,16 @@ public:
     float motionTime() const { return motionTime_; }
 
 private:
-    void walk(float dt, const Vec3& direction, float turn, const CloudField& clouds);
+    void walk(float dt, const Vec3& direction, float turn, const CloudField& clouds,const ScenePhysics* physics);
     void land(const Cloud& c, const Vec3& point, float impact, int& score);
+    void landSurface(int id,const Vec3& point,float impact,int& score);
     void setMotion(Motion motion);
     void updateMotion(float dt);
     float takeoffSpeed() const;
 
     Vec3 pos_{};
+    Vec3 gameplayFactors_{1,1,1};
+    float doubleJumpFactor_=1,seaLevel_=Config::SEA_Y;
     Vec3 vel_{};
     float rotX_ = 0.0f;
     float rotZ_ = 0.0f;
@@ -83,4 +97,11 @@ private:
     bool atSea_ = false;
     Motion motion_ = Motion::Idle;
     float motionTime_ = 0.0f;
+    Vec3 prevPos_{};
+    float prevRotX_ = 0.0f;
+    float prevRotZ_ = 0.0f;
+    float prevYaw_ = 0.0f;
+    float prevRunTime_ = 0.0f;
+    float prevMotionTime_ = 0.0f;
+    Motion prevMotion_ = Motion::Idle;
 };

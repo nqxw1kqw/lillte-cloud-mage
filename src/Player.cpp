@@ -5,9 +5,36 @@
 
 #include "Cloud.h"
 #include "Config.h"
+#include "ScenePhysics.h"
+void Player::configureGameplay(Vec3 factors,float doubleJumpFactor,float seaLevel)
+{
+    auto safe=[](float value) {return std::isfinite(value)?std::clamp(value,Config::Editor::MIN_GAME_FACTOR,Config::Editor::MAX_GAME_FACTOR):1.0f;};
+    gameplayFactors_={safe(factors.x),safe(factors.y),safe(factors.z)};
+    doubleJumpFactor_=safe(doubleJumpFactor);
+    seaLevel_=std::isfinite(seaLevel)?seaLevel:Config::SEA_Y;
+}
+
+void Player::placeForDeveloper(const Vec3& position,int cloudId)
+{
+    placeAt(position,cloudId);
+}
+
+void Player::placeAt(const Vec3& position,int cloudId)
+{
+    reset(position.y);pos_=position;supportId_=cloudId;grounded_=cloudId>=0;
+    snapInterpolation();
+}
 
 namespace
 {
+    bool solidSupport(const CloudField& clouds,const ScenePhysics* physics,int id,double time)
+    {
+        return id<-1?physics && physics->enabled(id):clouds.solidAt(id,time);
+    }
+    Vec3 supportDisplacement(const CloudField& clouds,const ScenePhysics* physics,int id,double from,double to)
+    {
+        return id<-1 && physics?physics->displacement(id,from,to):clouds.displacement(id,from,to);
+    }
     void translate(Vec3& pos, const Vec3& shift)
     {
         pos.x += shift.x;
@@ -15,14 +42,14 @@ namespace
         pos.z += shift.z;
     }
 
-    Vec3 takeoffVelocity(float yaw, float speed)
+    Vec3 takeoffVelocity(float yaw, float speed,float jumpFactor)
     {
-        return {speed * std::sin(yaw), Config::JUMP_VY, speed * std::cos(yaw)};
+        return {speed * std::sin(yaw), Config::JUMP_VY*jumpFactor, speed * std::cos(yaw)};
     }
 
-    void stepFlight(float dt, const Vec3& direction, int bounces, float launchSpeed, Vec3& pos, Vec3& vel)
+    void stepFlight(float dt, const Vec3& direction, int bounces, float launchSpeed, Vec3& pos, Vec3& vel,float gravityFactor)
     {
-        vel.y -= Config::GRAVITY * dt;
+        vel.y -= Config::GRAVITY*gravityFactor * dt;
         const float length = std::hypot(direction.x, direction.z);
         if (bounces == 0 && length > 0.0f)
         {
@@ -59,9 +86,49 @@ void Player::reset(float top)
     grounded_ = true;
     atSea_ = false;
     setMotion(Motion::Idle);
+    snapInterpolation();
 }
 
-void Player::walk(float dt, const Vec3& direction, float turn, const CloudField& clouds)
+void Player::capturePreviousState()
+{
+    prevPos_ = pos_;
+    prevRotX_ = rotX_;
+    prevRotZ_ = rotZ_;
+    prevYaw_ = yaw_;
+    prevRunTime_ = runTime_;
+    prevMotionTime_ = motionTime_;
+    prevMotion_ = motion_;
+}
+
+void Player::snapInterpolation()
+{
+    capturePreviousState();
+}
+
+Player Player::interpolated(float alpha) const
+{
+    const float t = std::clamp(alpha, 0.0f, 1.0f);
+    Player out = *this;
+    out.pos_ = {
+        prevPos_.x + (pos_.x - prevPos_.x) * t,
+        prevPos_.y + (pos_.y - prevPos_.y) * t,
+        prevPos_.z + (pos_.z - prevPos_.z) * t
+    };
+    out.rotX_ = prevRotX_ + (rotX_ - prevRotX_) * t;
+    out.rotZ_ = prevRotZ_ + (rotZ_ - prevRotZ_) * t;
+    out.yaw_ = std::remainder(prevYaw_ + std::remainder(yaw_ - prevYaw_, Config::FULL_TURN) * t, Config::FULL_TURN);
+    if (prevRunTime_ > 0.0f && runTime_ > 0.0f)
+    {
+        out.runTime_ = prevRunTime_ + (runTime_ - prevRunTime_) * t;
+    }
+    if (motion_ == prevMotion_ && motionTime_ >= prevMotionTime_)
+    {
+        out.motionTime_ = prevMotionTime_ + (motionTime_ - prevMotionTime_) * t;
+    }
+    return out;
+}
+
+void Player::walk(float dt, const Vec3& direction, float turn, const CloudField& clouds,const ScenePhysics* physics)
 {
     if (!grounded_ || motion_ == Motion::Jump)
     {
@@ -78,8 +145,8 @@ void Player::walk(float dt, const Vec3& direction, float turn, const CloudField&
     }
 
     yaw_ = std::atan2(direction.x, direction.z);
-    const float maxSpeed = sprintHeld_ ? Config::SPRINT_MOVE_SPEED : Config::GROUND_MOVE_SPEED;
-    groundSpeed_ = std::min(maxSpeed, groundSpeed_ + Config::GROUND_ACCELERATION * dt);
+    const float maxSpeed = (sprintHeld_ ? Config::SPRINT_MOVE_SPEED : Config::GROUND_MOVE_SPEED)*gameplayFactors_.x;
+    groundSpeed_ = std::min(maxSpeed, groundSpeed_ + Config::GROUND_ACCELERATION*gameplayFactors_.x * dt);
     const float distance = groundSpeed_ * dt;
     float fraction = 1.0f;
     // Chia nhỏ bước ở sườn dốc để đi tiếp được, không nhảy cóc độ cao hoặc kẹt tại chỗ.
@@ -88,9 +155,11 @@ void Player::walk(float dt, const Vec3& direction, float turn, const CloudField&
         const float step = distance * fraction / length;
         const float x = pos_.x + direction.x * step, z = pos_.z + direction.z * step;
         float y=0;
-        if (clouds.supportAt(supportId_,x,z,y) && std::abs(y-pos_.y)<=Config::GROUND_STEP_HEIGHT)
+        const bool supported=supportId_<-1 && physics?physics->supportHeight(supportId_,x,z,clouds.time(),y):clouds.supportAt(supportId_,x,z,y);
+        if (supported && std::abs(y-pos_.y)<=Config::GROUND_STEP_HEIGHT)
         {
-            pos_={x,y,z};
+            const Vec3 target{x,y,z};
+            pos_=physics?physics->move(pos_,target,clouds.time(),clouds.time()).position:target;
             runTime_+=distance*fraction/Config::GROUND_MOVE_SPEED;
             runupDistance_=std::min(Config::JUMP_RUNUP_DISTANCE,runupDistance_+distance*fraction);
             return;
@@ -131,7 +200,7 @@ void Player::jump(const Vec3& direction, bool sprint)
         {
             ++jumpsUsed_;
             bounces_ = 0;
-            vel_.y = Config::DOUBLE_JUMP_VY;
+            vel_.y = Config::DOUBLE_JUMP_VY*doubleJumpFactor_;
             launchSpeed_ = std::max(launchSpeed_, Config::JUMP_STAND_SPEED);
             const float length = std::hypot(direction.x, direction.z);
             if (length > 0.0f)
@@ -165,9 +234,14 @@ void Player::jump(const Vec3& direction, bool sprint)
 
 void Player::land(const Cloud& c, const Vec3& point, float impact, int& score)
 {
+    landSurface(c.id,point,impact,score);
+}
+
+void Player::landSurface(int id,const Vec3& point,float impact,int& score)
+{
     pos_ = point;
-    score = std::max(score, c.id);
-    supportId_ = c.id;
+    if(id>=0)score = std::max(score,id);
+    supportId_ = id;
     if (impact > Config::BOUNCE_IMPACT_MIN && bounces_ < Config::MAX_BOUNCES)
     {
         // Giữ đúng X/Z của điểm chạm để rơi lại trên cùng mặt mây.
@@ -209,7 +283,7 @@ void Player::updateMotion(float dt)
     }
 }
 
-void Player::update(float dt, const Vec3& direction, const CloudField& clouds, bool collide, int& score, float turn, bool sprint)
+void Player::update(float dt, const Vec3& direction, const CloudField& clouds, bool collide, int& score, float turn, bool sprint,const ScenePhysics* physics)
 {
     sprintHeld_ = sprint;
     if (atSea_)
@@ -218,19 +292,53 @@ void Player::update(float dt, const Vec3& direction, const CloudField& clouds, b
     }
     const double fromTime = clouds.previousTime();
     const double toTime = clouds.time();
+    if(!solidSupport(clouds,physics,supportId_,toTime))
+    {
+        bounces_=0;
+        if(grounded_)
+        {
+            launchSpeed_=takeoffSpeed();grounded_=false;vel_={};
+            jumpsUsed_=std::max(jumpsUsed_,1);jumpBuffer_=0;setMotion(Motion::Fall);
+        }
+    }
     if (grounded_)
     {
-        translate(pos_, clouds.displacement(supportId_, fromTime, toTime));
+        const Vec3 from=pos_;Vec3 carried=pos_;
+        translate(carried,supportDisplacement(clouds,physics,supportId_,fromTime,toTime));
+        if(physics)
+        {
+            const auto motion=physics->move(from,carried,fromTime,toTime);pos_=motion.position;
+            if(motion.floor<-1)landSurface(motion.floor,pos_,0,score);
+            else if(motion.hit && supportId_>=0)
+            {
+                float height=0;
+                if(!clouds.supportAt(supportId_,pos_.x,pos_.z,height))
+                {
+                    supportId_=-1;grounded_=false;vel_={};setMotion(Motion::Fall);return;
+                }
+                pos_.y=height;
+            }
+        }
+        else pos_=carried;
+        if(supportId_<-1 && physics)
+        {
+            float height=0;
+            if(!physics->supportHeight(supportId_,pos_.x,pos_.z,toTime,height) || std::abs(height-pos_.y)>Config::GROUND_STEP_HEIGHT)
+            {
+                releaseSceneSupport();return;
+            }
+            pos_.y=height;
+        }
         if (jumpBuffer_ > 0.0f)
         {
             jump(bufferedDirection_, sprintHeld_);
         }
-        walk(dt, direction, turn, clouds);
+        walk(dt, direction, turn, clouds,physics);
         updateMotion(dt);
         if (motion_ == Motion::Jump && motionTime_ >= Config::JUMP_WINDUP)
         {
             grounded_ = false;
-            vel_ = takeoffVelocity(launchYaw_, launchSpeed_);
+            vel_ = takeoffVelocity(launchYaw_, launchSpeed_,gameplayFactors_.y);
         }
         rotX_ = 0.0f;
         rotZ_ = 0.0f;
@@ -240,9 +348,9 @@ void Player::update(float dt, const Vec3& direction, const CloudField& clouds, b
     updateMotion(dt);
     const Vec3 from = pos_;
     const float previousVy = vel_.y;
-    stepFlight(dt, direction, bounces_, launchSpeed_, pos_, vel_);
+    stepFlight(dt, direction, bounces_, launchSpeed_, pos_, vel_,gameplayFactors_.z);
     // Cú nảy đi theo bệ đang trôi, nên luôn quay lại cùng điểm trên bề mặt.
-    const Vec3 carry = bounces_ > 0 ? clouds.displacement(supportId_, fromTime, toTime) : Vec3{};
+    const Vec3 carry = bounces_ > 0 ? supportDisplacement(clouds,physics,supportId_,fromTime,toTime) : Vec3{};
     translate(pos_, carry);
     if (bounces_ == 0 && (vel_.x != 0.0f || vel_.z != 0.0f))
     {
@@ -252,11 +360,31 @@ void Player::update(float dt, const Vec3& direction, const CloudField& clouds, b
     if (collide)
     {
         CloudContact contact;
-        if (const Cloud* c = clouds.findLanding(from, pos_, fromTime, toTime, contact))
+        const Cloud* c=clouds.findLanding(from,pos_,fromTime,toTime,contact);
+        ScenePhysics::Contact sceneContact;
+        const bool sceneHit=physics && physics->sweep(from,pos_,fromTime,toTime,sceneContact);
+        if(c && (!sceneHit || contact.fraction<=sceneContact.fraction))
         {
-            const float impact = -previousVy + Config::GRAVITY * dt * contact.fraction +
+            const float impact = -previousVy + Config::GRAVITY*gameplayFactors_.z * dt * contact.fraction +
                 (contact.platformShift.y - carry.y) / dt;
             land(*c, contact.pos, impact, score);
+        }
+        else if(sceneHit)
+        {
+            const auto motion=physics->move(from,pos_,fromTime,toTime);pos_=motion.position;
+            if(motion.floor<-1 && previousVy<=0)
+            {
+                const float impact=std::max(0.0f,-previousVy+Config::GRAVITY*gameplayFactors_.z*dt);
+                landSurface(motion.floor,pos_,impact,score);
+            }
+            else
+            {
+                const float inverseDt=dt>Config::ScenePhysics::EPSILON?1/dt:0;
+                const float relative=(vel_.x-motion.shift.x*inverseDt)*motion.normal.x+(vel_.y-motion.shift.y*inverseDt)*motion.normal.y+(vel_.z-motion.shift.z*inverseDt)*motion.normal.z;
+                if(relative<0) {vel_.x-=relative*motion.normal.x;vel_.y-=relative*motion.normal.y;vel_.z-=relative*motion.normal.z;}
+                CloudContact clipped;
+                if(const auto* cloud=clouds.findLanding(from,pos_,fromTime,toTime,clipped))land(*cloud,clipped.pos,std::max(0.0f,-previousVy),score);
+            }
         }
     }
 
@@ -269,10 +397,10 @@ void Player::update(float dt, const Vec3& direction, const CloudField& clouds, b
 
 bool Player::isBelowSea() const
 {
-    return pos_.y <= Config::SEA_Y;
+    return pos_.y <= seaLevel_;
 }
 
-bool Player::predictLanding(const Vec3& direction, const CloudField& clouds, LandingMarker& marker) const
+bool Player::predictLanding(const Vec3& direction, const CloudField& clouds, LandingMarker& marker,const ScenePhysics* physics) const
 {
     if (atSea_)
     {
@@ -286,7 +414,7 @@ bool Player::predictLanding(const Vec3& direction, const CloudField& clouds, Lan
     }
     Vec3 pos = pos_;
     const float speed = grounded_ && motion_ != Motion::Jump ? takeoffSpeed() : launchSpeed_;
-    Vec3 vel = grounded_ ? takeoffVelocity(heading, speed) : vel_;
+    Vec3 vel = grounded_ ? takeoffVelocity(heading, speed,gameplayFactors_.y) : vel_;
     const double now = clouds.time();
     double time = now;
     constexpr float dt = static_cast<float>(Config::PHYSICS_DT);
@@ -297,22 +425,33 @@ bool Player::predictLanding(const Vec3& direction, const CloudField& clouds, Lan
         {
             time += dt;
             elapsed += dt;
+            if(!solidSupport(clouds,physics,supportId_,time)) return false;
         }
-        translate(pos, clouds.displacement(supportId_, now, time));
+        translate(pos, supportDisplacement(clouds,physics,supportId_,now,time));
     }
 
     for (int step = 0; step < Config::LANDING_PREDICT_MAX_STEPS; ++step)
     {
         const Vec3 from = pos;
         const double nextTime = time + dt;
-        stepFlight(dt, direction, bounces_, speed, pos, vel);
+        stepFlight(dt, direction, bounces_, speed, pos, vel,gameplayFactors_.z);
         if (bounces_ > 0)
         {
-            translate(pos, clouds.displacement(supportId_, time, nextTime));
+            translate(pos, supportDisplacement(clouds,physics,supportId_,time,nextTime));
         }
 
         CloudContact contact;
-        if (const Cloud* cloud = clouds.findLanding(from, pos, time, nextTime, contact))
+        const Cloud* cloud=clouds.findLanding(from,pos,time,nextTime,contact);
+        ScenePhysics::Contact sceneContact;
+        const bool sceneHit=physics && physics->sweep(from,pos,time,nextTime,sceneContact);
+        if(sceneHit && (!cloud || sceneContact.fraction<contact.fraction))
+        {
+            if(sceneContact.normal.y<Config::ScenePhysics::MIN_FLOOR_Y)return false;
+            marker.pos=sceneContact.position;translate(marker.pos,physics->displacement(sceneContact.id,nextTime,now));
+            marker.slopeX=-sceneContact.normal.x/sceneContact.normal.y;marker.slopeZ=-sceneContact.normal.z/sceneContact.normal.y;
+            marker.cloudId=sceneContact.id;return true;
+        }
+        if (cloud)
         {
             // Dự đoán điểm chạm tương lai, nhưng vẽ trên mặt mây ở vị trí hiện tại.
             marker.pos = contact.pos;
@@ -322,7 +461,7 @@ bool Player::predictLanding(const Vec3& direction, const CloudField& clouds, Lan
             marker.cloudId = cloud->id;
             return true;
         }
-        if (pos.y <= Config::SEA_Y)
+        if (pos.y <= seaLevel_)
         {
             return false;
         }
@@ -337,4 +476,10 @@ void Player::stopAtSea(float surfaceY)
     vel_ = {};
     atSea_ = true;
     jumpBuffer_ = 0.0f;
+}
+
+void Player::releaseSceneSupport()
+{
+    if(supportId_>=-1)return;
+    supportId_=-1;grounded_=false;vel_={};bounces_=0;setMotion(Motion::Fall);
 }

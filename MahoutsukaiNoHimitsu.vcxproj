@@ -1,0 +1,113 @@
+<?xml version='1.0' encoding='utf-8'?>
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003" DefaultTargets="Build" TreatAsLocalProperty="DxLibDir">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Debug|x64">
+      <Configuration>Debug</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Release|x64">
+      <Configuration>Release</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <VCProjectVersion>17.0</VCProjectVersion>
+    <ProjectGuid>{6E1F2C7A-3B4D-4E8F-9A1B-2C3D4E5F6A7B}</ProjectGuid>
+    <RootNamespace>MahoutsukaiNoHimitsu</RootNamespace>
+    <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'" Label="Configuration">
+    <ConfigurationType>Application</ConfigurationType>
+    <UseDebugLibraries>true</UseDebugLibraries>
+    <PlatformToolset>v143</PlatformToolset>
+    <CharacterSet>Unicode</CharacterSet>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'" Label="Configuration">
+    <ConfigurationType>Application</ConfigurationType>
+    <UseDebugLibraries>false</UseDebugLibraries>
+    <PlatformToolset>v143</PlatformToolset>
+    <WholeProgramOptimization>true</WholeProgramOptimization>
+    <CharacterSet>Unicode</CharacterSet>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <ImportGroup Label="PropertySheets">
+    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
+  </ImportGroup>
+  <PropertyGroup>
+    <TargetName>MahoutsukaiNoHimitsu</TargetName>
+    <OutDir>$(ProjectDir)bin\$(Configuration)\</OutDir>
+    <IntDir>$(ProjectDir)obj\$(ProjectName)\$(Configuration)\</IntDir>
+    <LocalDebuggerWorkingDirectory>$(ProjectDir)</LocalDebuggerWorkingDirectory>
+    <DebuggerFlavor>WindowsLocalDebugger</DebuggerFlavor>
+  </PropertyGroup>
+  <PropertyGroup Label="DxLib">
+    <DxLibDir Condition="'$(DxLibDir)' == '' and '$(DXLIB_DIR)' != ''">$(DXLIB_DIR)</DxLibDir>
+    <DxLibDir Condition="'$(DxLibDir)' == ''">C:\DxLib\</DxLibDir>
+    <DxLibDir Condition="!HasTrailingSlash('$(DxLibDir)')">$(DxLibDir)\</DxLibDir>
+  </PropertyGroup>
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <WarningLevel>Level4</WarningLevel>
+      <SDLCheck>true</SDLCheck>
+      <ConformanceMode>true</ConformanceMode>
+      <LanguageStandard>stdcpp17</LanguageStandard>
+      <AdditionalIncludeDirectories>%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <ExternalWarningLevel>TurnOffAllWarnings</ExternalWarningLevel>
+      <AdditionalOptions>/utf-8 /external:I "$(DxLibDir)." %(AdditionalOptions)</AdditionalOptions>
+      <PreprocessorDefinitions>WIN32_LEAN_AND_MEAN;NOMINMAX;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <Link>
+      <SubSystem>Windows</SubSystem>
+      <AdditionalLibraryDirectories>$(DxLibDir);%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+    </Link>
+    <Manifest>
+      <EnableDPIAwareness>PerMonitorHighDPIAware</EnableDPIAwareness>
+    </Manifest>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
+    <ClCompile>
+      <PreprocessorDefinitions>_DEBUG;_WINDOWS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <RuntimeLibrary>MultiThreadedDebug</RuntimeLibrary>
+    </ClCompile>
+    <Link>
+      <GenerateDebugInformation>true</GenerateDebugInformation>
+    </Link>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
+    <ClCompile>
+      <FunctionLevelLinking>true</FunctionLevelLinking>
+      <IntrinsicFunctions>true</IntrinsicFunctions>
+      <PreprocessorDefinitions>NDEBUG;_WINDOWS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
+    </ClCompile>
+    <Link>
+      <EnableCOMDATFolding>true</EnableCOMDATFolding>
+      <OptimizeReferences>true</OptimizeReferences>
+      <GenerateDebugInformation>true</GenerateDebugInformation>
+    </Link>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    </ItemGroup>
+  <ItemGroup>
+    </ItemGroup>
+  <ItemGroup>
+    <None Include="assets\shaders\sky.hlsl" />
+    <None Include="assets\shaders\cloud.hlsl" />
+    <None Include="assets\shaders\cloud.vso" />
+    <None Include="assets\shaders\cloud.pso" />
+    <None Include="assets\shaders\sky.pso" />
+    <None Include="assets\shaders\build.ps1" />
+    <None Include="assets\shaders\post.hlsl" />
+    <None Include="assets\shaders\galaxy.hlsl" />
+    <GameShaderSource Include="$(ProjectDir)assets\shaders\*.hlsl;$(ProjectDir)assets\shaders\build.ps1" />
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+  <ImportGroup Label="ExtensionTargets">
+  </ImportGroup>
+  <ItemGroup>
+    </ItemGroup>
+<ItemGroup><ClCompile Include="src\RenderScene.cpp" /><ClCompile Include="src\Camera.cpp" /><ClInclude Include="src\Camera.h" /><ClCompile Include="src\Cloud.cpp" /><ClInclude Include="src\Cloud.h" /><ClInclude Include="src\Config.h" /><ClCompile Include="src\DeveloperMode.cpp" /><ClInclude Include="src\DeveloperMode.h" /><ClCompile Include="src\Display.cpp" /><ClInclude Include="src\Display.h" /><ClCompile Include="src\EngineProject.cpp" /><ClInclude Include="src\EngineProject.h" /><ClCompile Include="src\EnvironmentRegion.cpp" /><ClInclude Include="src\EnvironmentRegion.h" /><ClCompile Include="src\FrameEffects.cpp" /><ClInclude Include="src\FrameEffects.h" /><ClCompile Include="src\Game.cpp" /><ClInclude Include="src\Game.h" /><ClCompile Include="src\HierarchyView.cpp" /><ClInclude Include="src\HierarchyView.h" /><ClCompile Include="src\Input.cpp" /><ClInclude Include="src\Input.h" /><ClCompile Include="src\main.cpp" /><ClCompile Include="src\MaterialResource.cpp" /><ClInclude Include="src\MaterialResource.h" /><ClCompile Include="src\OceanAudio.cpp" /><ClInclude Include="src\OceanAudio.h" /><ClCompile Include="src\OceanRender.cpp" /><ClInclude Include="src\OceanRender.h" /><ClCompile Include="src\Player.cpp" /><ClInclude Include="src\Player.h" /><ClCompile Include="src\PrefabOverrides.cpp" /><ClInclude Include="src\PrefabOverrides.h" /><ClCompile Include="src\PrefabResource.cpp" /><ClInclude Include="src\PrefabResource.h" /><ClCompile Include="src\ProjectScripts.cpp" /><ClInclude Include="src\ProjectScripts.h" /><ClCompile Include="src\Render.cpp" /><ClInclude Include="src\Render.h" /><ClCompile Include="src\SceneEditor.cpp" /><ClInclude Include="src\SceneEditor.h" /><ClCompile Include="src\SceneHierarchy.cpp" /><ClCompile Include="src\SceneInspector.cpp" /><ClCompile Include="src\ScenePhysics.cpp" /><ClInclude Include="src\ScenePhysics.h" /><ClCompile Include="src\ScenePrefab.cpp" /><ClCompile Include="src\SceneWorld.cpp" /><ClInclude Include="src\SceneWorld.h" /><ClCompile Include="src\Script.cpp" /><ClInclude Include="src\Script.h" /><ClCompile Include="src\ScriptRegistry.cpp" /><ClInclude Include="src\ScriptRegistry.h" /><ClCompile Include="src\StudioText.cpp" /><ClInclude Include="src\StudioText.h" /></ItemGroup><Target Name="CompileGameShaders" BeforeTargets="ClCompile" Inputs="@(GameShaderSource)" Outputs="$(ProjectDir)assets\shaders\sky.pso;$(ProjectDir)assets\shaders\cloud.vso;$(ProjectDir)assets\shaders\cloud.pso;$(ProjectDir)assets\shaders\sea.vso;$(ProjectDir)assets\shaders\sea.pso;$(ProjectDir)assets\shaders\title_backdrop.pso;$(ProjectDir)assets\shaders\logo_reveal.pso;$(ProjectDir)assets\shaders\post_extract.pso;$(ProjectDir)assets\shaders\post_blur.pso;$(ProjectDir)assets\shaders\post_composite.pso;$(ProjectDir)assets\shaders\sky_base.pso;$(ProjectDir)assets\shaders\sky_detail.pso;$(ProjectDir)assets\shaders\galaxy.vso;$(ProjectDir)assets\shaders\galaxy.pso;$(ProjectDir)assets\shaders\ocean.pso;$(ProjectDir)assets\shaders\ocean_veil.pso">
+    <Exec Command="powershell.exe -NoProfile -ExecutionPolicy Bypass -File &quot;$(ProjectDir)assets\shaders\build.ps1&quot;" />
+  </Target>
+  </Project>
