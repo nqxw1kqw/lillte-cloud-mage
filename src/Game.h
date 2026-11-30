@@ -44,8 +44,6 @@ private:
     bool hasProject_=false;
     const wchar_t* startupError_=L"";
     void updateOpening(float dt);
-    enum class OpeningMode { Journey, Ocean, Developer };
-    OpeningMode openingMode_ = OpeningMode::Journey;
     void activateOpeningItem(int item);
     void updateGameplay(float dt);
     void enterGameFromOpening();
@@ -68,6 +66,7 @@ private:
     Camera camera_;
     ::Render render_;
     OceanAudio oceanAudio_;
+    EnvironmentRegion environment_;
     SceneWorld world_;
     int worldPointerX_=0,worldPointerY_=0;
     bool worldOrbiting_=false;

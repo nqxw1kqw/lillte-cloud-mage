@@ -96,7 +96,7 @@ public:
     void drawOpeningVeil(float alpha);
 
     void beginFrame(const Camera& camera);
-    void drawWorld(const Player& player, const CloudField& clouds, const Camera& camera, const LandingMarker& marker,int progress=-1,bool guides=true);
+    void drawWorld(const Player& player, const CloudField& clouds, const Camera& camera, const LandingMarker& marker,int progress=-1,bool guides=true,float oceanBlend=-1.0f);
     void drawSceneWorld(const CloudField& clouds,const Camera& camera,bool editorView);
     void drawWorldStatus(const wchar_t* message);
     void drawHud(int score, float altitude, int checkpointId=-1, int supportCloud=-1);

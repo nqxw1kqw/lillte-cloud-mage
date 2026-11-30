@@ -36,8 +36,6 @@ public:
     const wchar_t* description() const;
     void setFullscreen(bool fullscreen) { fullscreen_=fullscreen; }
     void setPreviewHour(float hour) { enabled_=true;settings_.autoTime=false;settings_.hour=hour; }
-    void setPreviewStart(int stair,float hour) { setPreviewHour(hour);settings_.stair=stair; }
-    void openTesting() { enabled_=true;open_=true;tab_=2;focus_=0;hover_=-1;dragging_=-1; }
     int rowCount() const;
     Row row(int index) const;
     float value(Item item) const;

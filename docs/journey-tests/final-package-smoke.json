@@ -1,0 +1,20 @@
+{
+  "zip_crc_and_hashes": true,
+  "runtime_files": 63,
+  "single_journey_only": true,
+  "outside_workspace": true,
+  "foreign_working_directory": true,
+  "processes": [
+    {
+      "mode": "title_and_single_journey",
+      "ready": true,
+      "clean_exit": true
+    },
+    {
+      "mode": "MahoutsukaiNoHimitsu.dxproject",
+      "ready": true,
+      "clean_exit": true
+    }
+  ],
+  "zip_sha256": "41d877dbd5dd3a0e91f369cbf916d7476db5c14bc06acfbead43bee634d5a441"
+}

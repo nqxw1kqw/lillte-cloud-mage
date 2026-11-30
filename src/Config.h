@@ -437,11 +437,11 @@ namespace Config
     constexpr float CLOUD_CULL_RADIUS = 16.0f;
     constexpr float STEP_SIGNAL_OFFSET = 0.08f;
     constexpr float STEP_SIGNAL_FADE_START = 55.0f, STEP_SIGNAL_FADE_END = 130.0f;
-    constexpr int MOTH_STAIR = 10;
+    constexpr int MOTH_STAIR = 1;
     constexpr int MOTH_CLOUD_ID = MOTH_STAIR - 1;
-    constexpr int MOTH_LAST_STAIR = 20;
+    constexpr int MOTH_LAST_STAIR = 19;
     constexpr int MOTH_LAST_CLOUD_ID = MOTH_LAST_STAIR - 1;
-    constexpr int MOTH_COUNT = 14; // Mỗi bệ trong vùng, tổng cộng 154 con.
+    constexpr int MOTH_COUNT = 14; // Cùng miền bướm từ đầu hành trình tới mốc chuyển.
     constexpr std::array BUTTERFLY_PALETTES{0xb49aff,0x69cfff,0x77dfb2,0xff9cbd,0xffce70,0xf29d68};
     constexpr int RARE_BUTTERFLY_INTERVAL = 37;
     constexpr int RARE_BUTTERFLY_OFFSET = 17;
@@ -478,14 +478,16 @@ namespace Config
     namespace Ocean
     {
         constexpr bool ENABLED=true;
-        constexpr int FIRST_STAIR=21,LAST_STAIR=30,ANCHORS=LAST_STAIR-FIRST_STAIR+1;
+        constexpr int FIRST_STAIR=20,LAST_STAIR=40,ANCHORS=LAST_STAIR-FIRST_STAIR+1;
+        constexpr float TRANSITION_SECONDS=1.2f,ENTRY_JUMP_START=.12f,ENTRY_JUMP_END=.85f;
         constexpr float SIDE_MARGIN=220,TOP_MARGIN=56,BOTTOM_MARGIN=8,EDGE_BLEND=18,VERTICAL_BLEND=8;
         constexpr float VOID_START=14,VOID_END=48,FOG_START=22,FOG_END=118;
         constexpr int SCHOOL_SIZE=6,SCHOOLS=6,RAYS=3,SHARKS=1,FISH_COUNT=SCHOOL_SIZE*SCHOOLS+RAYS+SHARKS,POSE_PHASES=4;
-        constexpr int SHARK_SPECIES=3,SHARK_ANCHOR=4;
+        constexpr int SHARK_SPECIES=3;
         // Thân khổng lồ ở cao hơn đường nhảy, giữ rõ dáng khi nhìn xa ngang sườn.
-        constexpr float SHARK_LENGTH=360,SHARK_DISTANCE=390,SHARK_RATE=.025f,SHARK_PHASE=1.5707963f;
-        constexpr float SHARK_SIDE=110,SHARK_SIDE_RADIUS=10,SHARK_DEPTH_RADIUS=36,SHARK_FORWARD=8,SHARK_HEIGHT=36,SHARK_BOB=1.8f,SHARK_BOB_RATE=.6f;
+        constexpr float SHARK_LENGTH=360,SHARK_DISTANCE=390,SHARK_HEIGHT=95;
+        constexpr float SHARK_ROAM_RADIUS_MIN=65,SHARK_ROAM_RADIUS_MAX=115,SHARK_HEIGHT_VARIATION=8,SHARK_WAYPOINT_SECONDS=18,SHARK_MAX_PITCH=.04f;
+        constexpr unsigned SHARK_RANDOM_SEED=7319u;
         constexpr float SHARK_FOG_START=35,SHARK_FOG_END=380;
         constexpr int DUST_COUNT=240,ANIMATION_FPS=240,POSE_HZ=30;
         constexpr int BUBBLE_COUNT=80,BUBBLE_TEXTURE_SIZE=64;
@@ -765,13 +767,10 @@ namespace Config
         constexpr float VEIL_OUT_SECONDS = 0.35f;
         constexpr float VEIL_IN_SECONDS = 0.55f;
         constexpr float SKIP_GUARD_SECONDS = 0.30f;
-        constexpr int BTN_X = 470, BTN_W = 340, MENU_ITEMS = 5;
-        constexpr int START_BTN_Y = 350, START_BTN_H = 53;
-        constexpr int OCEAN_BTN_Y = 415, DEV_BTN_Y = 471, AUX_BTN_H = 44;
-        constexpr int QUIT_BTN_Y = 527, QUIT_BTN_H = 44;
-        constexpr int MOTION_BTN_Y = 587, MOTION_BTN_H = 34;
-        constexpr int OCEAN_START_STAIR = Ocean::FIRST_STAIR + Ocean::SHARK_ANCHOR;
-        constexpr float OCEAN_START_HOUR = 12.0f;
+        constexpr int BTN_X = 510, BTN_W = 260, MENU_ITEMS = 3;
+        constexpr int START_BTN_Y = 405, START_BTN_H = 53;
+        constexpr int QUIT_BTN_Y = 469, QUIT_BTN_H = 44;
+        constexpr int MOTION_BTN_Y = 536, MOTION_BTN_H = 34;
     }
 
     // ===== Dấu điểm đáp =====

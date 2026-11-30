@@ -921,7 +921,7 @@ void Render::beginFrame(const Camera& camera)
     applyCamera(camera);
 }
 
-void Render::drawWorld(const Player& player, const CloudField& clouds, const Camera& camera, const LandingMarker& marker,int progress,bool guides)
+void Render::drawWorld(const Player& player, const CloudField& clouds, const Camera& camera, const LandingMarker& marker,int progress,bool guides,float oceanBlend)
 {
     transparentPass_=false;transparentSurface_=nullptr;syncSceneTextures();
     butterflyDraws_=0;
@@ -931,7 +931,9 @@ void Render::drawWorld(const Player& player, const CloudField& clouds, const Cam
     const double fxTime = effectTime(sampleTime);
     oceanVisualTime_=static_cast<float>(std::fmod(fxTime,3600.0));
     if(editor_)editor_->setPresentationOffset(fxTime-sampleTime);
-    oceanState_=EnvironmentRegion::sample(clouds,editor_ && editor_->open() && !gameCameraPreview_?camera.target():player.position(),editor_?editor_->seaLevel():Config::SEA_Y);
+    const bool freeEditor=editor_ && editor_->open() && !gameCameraPreview_;
+    oceanState_=EnvironmentRegion::sample(clouds,freeEditor?camera.target():player.position(),editor_?editor_->seaLevel():Config::SEA_Y,freeEditor?-1.0f:oceanBlend);
+    oceanState_.observer=player.position();
     updateSkyAndLighting(player.position(), camera, fxTime);
     applyOceanLighting();
     updateStudioLights(clouds,camera);
@@ -946,7 +948,8 @@ void Render::drawWorld(const Player& player, const CloudField& clouds, const Cam
     drawCharacterShadow(player,clouds);
     drawWitch(player);
     if(progress<0) progress=player.supportingCloud();
-    if(settings.butterflies && (settings.region==1 || progress<settings.lastStair))
+    if(settings.butterflies && (settings.region==1 || progress<settings.lastStair ||
+        (player.supportingCloud()==Config::Ocean::FIRST_STAIR-1 && oceanState_.amount<Config::Ocean::SEA_HIDE_AMOUNT)))
         {drawButterflies(clouds, player.position());drawMothRegion(clouds, player);}
     if(settings.scenery) drawSceneryClouds(clouds, camera, true);
     drawEditorObjects(clouds);
@@ -1500,6 +1503,9 @@ void Render::drawMothRegion(const CloudField& clouds, const Player& player)
             check(MV1SetScale(model,VGet(Config::MOTH_SCALE,Config::MOTH_SCALE,Config::MOTH_SCALE)),L"Cỡ bướm vùng");
             check(MV1SetPosition(model,VGet(butterflyPos.x,butterflyPos.y,butterflyPos.z)),L"Vị trí bướm vùng");
             check(MV1SetRotationXYZ(model,VGet(0,std::atan2(std::sin(a),-std::cos(a)),Config::BUTTERFLY_BANK*std::sin(a))),L"Hướng bướm vùng");
+            const float opacity=settings.region==1?1.0f:1-oceanState_.amount;
+            check(MV1SetOpacityRate(model,opacity),L"Bướm mờ dần khi vào miền nước");
+            check(MV1SetWriteZBuffer(model,opacity>=Config::Ocean::SEA_HIDE_AMOUNT?TRUE:FALSE),L"Độ sâu bướm chuyển miền");
             const float tick=static_cast<float>(std::fmod(time*Config::BUTTERFLY_ANIMATION_FPS+
                                     phase*Config::BUTTERFLY_ANIMATION_FPS,static_cast<double>(butterflyClipTicks_)));
             if(!butterflyPosesReady_) check(MV1SetAttachAnimTime(model,clip,tick),L"Cánh bướm vùng");
@@ -1542,6 +1548,9 @@ void Render::drawButterflies(const CloudField& clouds, const Vec3& playerPos)
             if(outsideView({x,y,z},Config::BUTTERFLY_CULL_RADIUS)) continue;
             if(butterflyPosesReady_) model=butterflyPose(palette,false,cloud.id*Config::BUTTERFLIES_PER_CLOUD+i,time,{x,y,z});
             check(MV1SetScale(model,VGet(Config::BUTTERFLY_SCALE,Config::BUTTERFLY_SCALE,Config::BUTTERFLY_SCALE)),L"Cỡ bướm thường");
+            const float opacity=devSettings().region==1?1.0f:1-oceanState_.amount;
+            check(MV1SetOpacityRate(model,opacity),L"Bướm thường mờ theo miền nước");
+            check(MV1SetWriteZBuffer(model,opacity>=Config::Ocean::SEA_HIDE_AMOUNT?TRUE:FALSE),L"Độ sâu bướm thường chuyển miền");
             const float yaw = std::atan2(std::sin(angle), -Config::BUTTERFLY_ORBIT_DEPTH * std::cos(angle));
             const float tick = static_cast<float>(std::fmod(time * Config::BUTTERFLY_ANIMATION_FPS +
                                                            phase * Config::BUTTERFLY_ANIMATION_FPS,
@@ -3335,27 +3344,24 @@ void Render::drawOpening(const OpeningView& view)
             const int lw = GetDrawStringWidthToHandle(label, static_cast<int>(std::wcslen(label)), fontHud_);
             uiText(bx + std::max(0, (bw - static_cast<int>(lw / uiScale_)) / 2), by + 16, label, fontHud_, 0xf7ead3);
         }
-        // Cùng một EXE có lối vào rõ ràng cho màn cá mập và bảng thử nghiệm.
-        const std::array<int,3> menuY{{Config::Opening::OCEAN_BTN_Y,Config::Opening::DEV_BTN_Y,Config::Opening::QUIT_BTN_Y}};
-        const std::array<const wchar_t*,3> menuLabels{{L"Đại dương · Cá mập",L"Chế độ thử nghiệm (F1)",L"Thoát game"}};
-        for (int index=0;index<static_cast<int>(menuY.size());++index)
+        // Một hành trình duy nhất; bảng thử chỉ mở bằng F1 sau khi bắt đầu.
         {
-            const int by = menuY[index], bh = index==2?Config::Opening::QUIT_BTN_H:Config::Opening::AUX_BTN_H;
-            const bool hovered = view.hover == index+1, focused = view.focus == index+1;
+            const int by = Config::Opening::QUIT_BTN_Y, bh = Config::Opening::QUIT_BTN_H;
+            const bool hovered = view.hover == 1, focused = view.focus == 1;
             if (hovered || focused)
             {
                 check(uiRoundRect(bx, by, bx + bw, by + bh, 6, 6, hexColor(hovered ? 0x2e263c : 0x211b2d), TRUE), L"Nền nút thoát");
             }
             check(uiRoundRect(bx, by, bx + bw, by + bh, 6, 6, hexColor(hovered ? 0x8d96b0 : 0x4b536b), FALSE), L"Viền nút thoát");
             if (focused) check(uiRoundRect(bx - 3, by - 3, bx + bw + 3, by + bh + 3, 8, 8, hexColor(0xfff0bd), FALSE), L"Focus nút thoát");
-            const wchar_t* label = menuLabels[index];
+            const wchar_t* label = L"Thoát game";
             const int lw = GetDrawStringWidthToHandle(label, static_cast<int>(std::wcslen(label)), fontMsgSmall_);
             uiText(bx + std::max(0, (bw - static_cast<int>(lw / uiScale_)) / 2), by + 10, label, fontMsgSmall_, hovered ? 0xe7ecf7 : 0xb6bfd5);
         }
         // Hộp kiểm: Giảm chuyển động.
         {
             const int by = Config::Opening::MOTION_BTN_Y, bh = Config::Opening::MOTION_BTN_H;
-            const bool hovered = view.hover == 4, focused = view.focus == 4;
+            const bool hovered = view.hover == 2, focused = view.focus == 2;
             if (focused) check(uiRoundRect(bx - 4, by - 2, bx + bw + 4, by + bh + 2, 6, 6, hexColor(0xfff0bd), FALSE), L"Focus giảm chuyển động");
             check(uiRoundRect(bx + 2, by + 7, bx + 22, by + 27, 4, 4, hexColor(view.reducedMotion ? 0xe7c98b : (hovered ? 0x3b334a : 0x231d31)), TRUE), L"Ô giảm chuyển động");
             check(uiRoundRect(bx + 2, by + 7, bx + 22, by + 27, 4, 4, hexColor(0x9aa6c2), FALSE), L"Viền ô giảm chuyển động");
@@ -3500,7 +3506,7 @@ void Render::drawHud(int score,float altitude,int checkpointId,int supportCloud)
 
     const int activeSupport = supportCloud >= 0 ? supportCloud : score;
     const int totalMinutes = static_cast<int>(std::fmod(std::max(0.0f, currentHour_), 24.0f) * 60.0f);
-    const wchar_t* zone = oceanState_.amount>.5f?L"Đại dương lơ lửng · bậc 21–30":butterflyRegion(activeSupport) ? L"Miền bướm · bậc 10–20" : L"Trên những tầng mây";
+    const wchar_t* zone = oceanState_.amount>.5f?L"Đại dương lơ lửng · bậc 20–40":butterflyRegion(activeSupport) ? L"Miền bướm · bậc 1–19" : L"Trên những tầng mây";
     swprintf_s(line, L"%s  ·  %02d:%02d", zone, (totalMinutes / 60) % 24, totalMinutes % 60);
     uiText(x+20,y+69,line,fontCaption_,butterflyRegion(activeSupport)?Config::Ui::LAVENDER:Config::Ui::MUTED,w-40);
 

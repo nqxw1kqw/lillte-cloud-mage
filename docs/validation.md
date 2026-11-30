@@ -1,14 +1,19 @@
-# Kiểm chứng bản DxLib phát hành ngày 01/12/2026
+# Kiểm chứng hành trình DxLib ngày 01/12/2026
 
-- Biên dịch từ bộ nguồn chỉ dành cho game, một project Visual Studio; cả Debug x64 và Release x64 thành công với 0 cảnh báo, 0 lỗi.
-- 53 tệp nguồn/header sao chép giữ nguyên byte so với bản đang phát triển. `RenderScene.cpp` giữ phần vẽ cảnh, texture, vật liệu và ánh sáng dùng chung; phần giao diện ứng dụng Studio riêng đã được bỏ khỏi bản xuất. Không đưa EditorApplication, RenderStudio, PlaySession, dự án Studio, Godot hoặc các engine riêng lên repo này.
-- Bộ kiểm tra native đại dương đã qua **48 nhóm** với thư mục làm việc là bộ nguồn xuất. Có kiểm tra menu vào hành trình, đại dương, chế độ thử nghiệm, giữ đoạn tên game và bật/tắt F1 trong Release. Trình kiểm tra dùng cùng mã game; nó cũng khởi động và đóng sạch EXE Debug/Release mới build từ bộ nguồn xuất. Xem [báo cáo tự động](release-tests/ocean-verification.json).
-- Các nhóm gồm vùng nước bậc 21–30, cá/cá mập/bọt khí, hoạt ảnh, ngày–đêm, sương, viền checkpoint, âm thanh, nhảy/nhảy đôi, đáp mây, rơi biển, hồi sinh, reset và đổi toàn màn hình.
-- ZIP đã kiểm tra CRC, số lượng, dung lượng và SHA-256 của đủ **68 tệp** trong manifest. Gói chỉ chứa một EXE cùng tài nguyên và giấy phép; không có mã nguồn, PDB hay ứng dụng engine.
-- Gói cuối đã giải nén lại ngoài dự án, khởi động từ một thư mục làm việc trống: EXE ở menu/hành trình, đại dương ban ngày và đại dương ban đêm đều báo nạp xong và đóng sạch. Xem [kiểm tra gói cuối](release-tests/final-package-smoke.json).
-- Đã giải nén bản chuẩn bị sang thư mục Temp ngoài dự án và mở chính EXE đó: menu hiện đúng **魔法使いの秘密**, logo 4Crown Studio hiện được và vào màn chơi bậc 1 với chữ tiếng Việt có dấu. Sau đó đã bổ sung lối chọn đại dương và thử nghiệm ngay trong menu, kiểm tra lại bằng renderer native DxLib. Hai ảnh mở đầu và model đại dương có đủ trong manifest.
-- EXE dùng C runtime liên kết tĩnh; bảng import chỉ có DLL hệ thống Windows. Không cần cài Visual Studio hoặc DxLib để chơi.
+## Hành vi bản này
 
-Kiểm tra giao diện bằng Computer Use đã được người dùng dừng bằng Esc sau khi vào game; không tiếp tục thao tác cửa sổ. Chưa chơi tay trọn 50 bậc hoặc xác nhận trên máy Windows khác. Âm lượng chưa được đánh giá bằng tai trên tai nghe của người nhận.
+Một EXE và một hành trình. Bậc 1–19 có bướm, bậc 20 là mốc chuyển dần sang đại dương, miền nước kéo dài đến hết bậc 40. Đứng ở bậc 19 và nhìn về phía bậc 20 không thấy đại dương. Trong cú nhảy 19 → 20, cả cảnh nước và cá hiện dần, bướm mờ đi. Đứng ở mép bậc 20 cũng hoàn tất chuyển miền.
 
-Trong release có `SHA256SUMS.txt`; bên trong ZIP có `manifest.json` với checksum của từng tệp. Giữ `assets/` cạnh EXE khi chép game.
+Cá mập dài 360 đơn vị bơi phía trên người chơi, chọn tọa độ ngẫu nhiên theo seed của lượt chơi. Nội suy liên tục cả vị trí và hướng giữa các điểm. Vùng bơi đi theo người chơi; các đàn cá thường/cá đuối giữ tọa độ world. Cá mập không có collider hoặc AI tấn công. Menu không có lựa chọn đại dương/debug riêng; F1 chỉ mở bảng thử nghiệm sau khi bắt đầu.
+
+## Kết quả
+
+- Một dự án Visual Studio chỉ build game. Debug x64 và Release x64 thành công, 0 cảnh báo, 0 lỗi. Không đưa ứng dụng Studio, Godot hoặc engine riêng lên repo.
+- [Bộ kiểm tra native](journey-tests/ocean-verification.json): **56 nhóm đã qua**.
+- Đã dùng controller/vật lý thật để nhảy từ bậc 19 sang 20, ghi từng khung mức chuyển và xác nhận có trạng thái trung gian rồi hoàn tất khi đáp. Camera nhìn sang miền nước khi đang đứng ở 19 vẫn không làm lộ nền/cá/bọt.
+- Kiểm tra bậc 1 có bướm, bậc 20/40 có nước, bậc 41 ra khỏi miền, reset về bướm; nhảy đôi, đáp mây, rơi biển, checkpoint và hồi sinh đã qua.
+- Kiểm tra 299 mối nối quỹ đạo ngẫu nhiên của cá mập: không nhảy vị trí hoặc quay gấp tại điểm nối, duy trì độ cao trên đầu player. Khi player đổi vị trí, vùng bơi đi theo; cá thường không bị kéo theo.
+- Kiểm tra cả menu/ảnh tên game, bảng F1 sau Start, ngày–đêm, sương, shader/hậu kỳ, âm thanh và giải phóng tài nguyên. EXE Debug/Release mới build đều nạp xong và đóng sạch bằng giao thức chạy thử.
+- Đã xem các ảnh renderer thật: bậc 19 chưa có nước, trạng thái chuyển giữa cú nhảy, bậc 20 đã vào nước và góc ngước nhìn cá mập trên đầu.
+
+Kiểm tra gói ZIP ngoài dự án được ghi riêng ở `journey-tests/final-package-smoke.json`. Manifest trong ZIP và `SHA256SUMS.txt` đối chiếu từng tệp/gói. Chưa chơi tay trọn 50 bậc hoặc kiểm tra trên máy Windows khác; chưa đánh giá âm lượng bằng tai trên tai nghe người nhận.

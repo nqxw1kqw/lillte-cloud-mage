@@ -44,6 +44,7 @@ bool Game::Init()
 void Game::Reset()
 {
     oceanAudio_.reset();
+    environment_.resetJourney(-1);
     world_.stop();
     if(editor_.worldScene())
     {
@@ -66,6 +67,7 @@ void Game::Reset()
         editor_.placePlayer(player_,clouds_,id);camera_.reset(player_.position());score_=id;
     }
     checkpointId_ = -1;
+    environment_.resetJourney(player_.supportingCloud());
     landingMarker_ = LandingMarker{};
     overTicks_ = 0;
     physicsTime_ = 0.0;
@@ -78,12 +80,6 @@ void Game::Reset()
 
 void Game::enterGameFromOpening()
 {
-    if (openingMode_ != OpeningMode::Journey)
-    {
-        developer_.setPreviewStart(Config::Opening::OCEAN_START_STAIR, Config::Opening::OCEAN_START_HOUR);
-        developerCommand(DeveloperMode::Command::Teleport);
-        if (openingMode_ == OpeningMode::Developer) developer_.openTesting();
-    }
     state_ = State::Play;
     paused_ = false;
     confirmQuit_ = false;
@@ -98,15 +94,14 @@ void Game::enterGameFromOpening()
 
 void Game::activateOpeningItem(int item)
 {
-    if (item >= 0 && item <= 2)
+    if (item == 0)
     {
-        openingMode_ = item == 0 ? OpeningMode::Journey : item == 1 ? OpeningMode::Ocean : OpeningMode::Developer;
         opening_.stage = ::Render::OpeningStage::Logo;
         opening_.elapsed = 0.0f;
         opening_.hover = -1;
     }
-    else if (item == 3) quitRequested_ = true;
-    else if (item == 4) opening_.reducedMotion = !opening_.reducedMotion;
+    else if (item == 1) quitRequested_ = true;
+    else if (item == 2) opening_.reducedMotion = !opening_.reducedMotion;
 }
 
 void Game::updateOpening(float dt)
@@ -134,7 +129,6 @@ void Game::updateOpening(float dt)
 
     if (opening_.stage == Stage::Title)
     {
-        if (input_.developerPressed()) { activateOpeningItem(2); return; }
         const int px = input_.pointerX();
         const int py = input_.pointerY();
         auto inside = [px, py](int x, int y, int w, int h) {
@@ -145,21 +139,13 @@ void Game::updateOpening(float dt)
         {
             opening_.hover = 0;
         }
-        else if (inside(Config::Opening::BTN_X, Config::Opening::OCEAN_BTN_Y, Config::Opening::BTN_W, Config::Opening::AUX_BTN_H))
+        else if (inside(Config::Opening::BTN_X, Config::Opening::QUIT_BTN_Y, Config::Opening::BTN_W, Config::Opening::QUIT_BTN_H))
         {
             opening_.hover = 1;
         }
-        else if (inside(Config::Opening::BTN_X, Config::Opening::DEV_BTN_Y, Config::Opening::BTN_W, Config::Opening::AUX_BTN_H))
-        {
-            opening_.hover = 2;
-        }
-        else if (inside(Config::Opening::BTN_X, Config::Opening::QUIT_BTN_Y, Config::Opening::BTN_W, Config::Opening::QUIT_BTN_H))
-        {
-            opening_.hover = 3;
-        }
         else if (inside(Config::Opening::BTN_X, Config::Opening::MOTION_BTN_Y, Config::Opening::BTN_W, Config::Opening::MOTION_BTN_H))
         {
-            opening_.hover = 4;
+            opening_.hover = 2;
         }
 
         const bool next = input_.uiPressed(Input::UiAction::Down) ||
@@ -236,6 +222,7 @@ void Game::respawnAtCheckpoint()
     if (!clouds_.supportAt(checkpointId_, position.x, position.z, height)) { Reset(); return; }
     position.y = height;
     player_.placeAt(position, checkpointId_);
+    environment_.resetJourney(checkpointId_);
     clouds_.snapInterpolation();
     camera_.reset(position);
     landingMarker_ = {};
@@ -256,7 +243,7 @@ void Game::Update(float dt)
         !frozen() && !quitRequested_ && !editor_.open() && !developer_.open() && state_ == State::Play &&
         !(developer_.enabled() && developer_.settings().pause) &&
         (opening_.stage == ::Render::OpeningStage::Done || opening_.stage == ::Render::OpeningStage::VeilIn);
-    const auto region = active ? EnvironmentRegion::sample(clouds_, player_.position(), player_.seaLevel()) : EnvironmentRegion::State{};
+    const auto region = active ? EnvironmentRegion::sample(clouds_, player_.position(), player_.seaLevel(),environment_.journeyAmount()) : EnvironmentRegion::State{};
     oceanAudio_.update(dt, region, active);
 }
 
@@ -443,6 +430,7 @@ void Game::developerCommand(DeveloperMode::Command command)
         player_.reset(clouds_.startHeight());
         if(editor_.playerStartIndex()>=0) {clouds_.prepareSpawn(editor_.spawnAnchor(0));editor_.placePlayer(player_,clouds_,0);score_=editor_.spawnAnchor(0);}
         camera_.reset(player_.position());
+        environment_.resetJourney(player_.supportingCloud());
         return;
     }
     int id = developer_.settings().stair - 1;
@@ -456,6 +444,7 @@ void Game::developerCommand(DeveloperMode::Command command)
     position.y = height;
     if (command == DeveloperMode::Command::Fall) { position.x += Config::CLOUD_HALF_W * 3; position.y = player_.seaLevel() + 3; id = -1; }
     player_.placeForDeveloper(position, id);
+    if(id>=0)environment_.resetJourney(id);
     camera_.reset(position);
     score_ = std::max(0, id);
     state_ = State::Play;
@@ -483,6 +472,7 @@ void Game::step(float dt)
 
     const Vec3 direction = camera_.worldDirection(input_.moveX(), input_.moveZ());
     player_.update(dt, direction, clouds_, state_ == State::Play, score_, input_.turn(), input_.sprintHeld(),&scenePhysics_);
+    environment_.advanceJourney(dt,player_,clouds_);
     if (state_ == State::Play && player_.grounded() && Config::isCheckpointStair(player_.supportingCloud() + 1))
     {
         checkpointId_ = std::max(checkpointId_, player_.supportingCloud());
@@ -529,7 +519,7 @@ void Game::Render()
     render_.beginFrame(view);
     render_.setDeveloper(&developer_);
     render_.drawWorld(visualPlayer, clouds_, view, landingMarker_, score_,
-        !developer_.open() && !editor_.open() && state_ == State::Play);
+        !developer_.open() && !editor_.open() && state_ == State::Play,environment_.journeyAmount());
     if(editor_.open()) {render_.drawEditorPanel(editor_);return;}
     render_.drawHud(score_, visualPlayer.position().y, checkpointId_, visualPlayer.supportingCloud());
     if (!developer_.open() && state_ == State::Play)

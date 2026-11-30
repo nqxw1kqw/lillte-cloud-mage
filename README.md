@@ -6,12 +6,16 @@ Game C++17 + **DxLib 3.24f** cho Windows x64: chạy, lấy đà và nhảy đô
 
 Tải ZIP Windows x64 trong [GitHub Releases](https://github.com/nqxw1kqw/lillte-cloud-mage/releases/latest), giải nén toàn bộ rồi mở **MahoutsukaiNoHimitsu.exe**. Giữ thư mục `assets/` cạnh EXE. Người chơi không cần Visual Studio, Python hoặc cài DxLib.
 
-Ngay trên menu có **Bắt đầu hành trình** từ bậc 1, **Đại dương · Cá mập** vào bậc 25 ban ngày, và **Chế độ thử nghiệm (F1)** vào miền cá mập với bảng thử mở sẵn. Cả ba đều dùng cùng một EXE, giữ logo 4Crown Studio và ảnh tên game **魔法使いの秘密**. F1 cũng mở/đóng bảng trong lúc chơi; F1 ở menu chọn lối thử nghiệm. Hai lối tắt **Play-OceanPreview.cmd** và **Play-OceanPreviewNight.cmd** vẫn mở nhanh bậc 25.
+Chọn **Bắt đầu hành trình** để xem logo 4Crown Studio, ảnh tên game **魔法使いの秘密**, rồi chơi từ bậc 1. Đây là **một hành trình liên tục trong cùng EXE**: miền bướm từ bậc 1 tới mốc 20, đại dương từ mốc 20 đến hết bậc 40.
+
+Đứng ở bậc 19 chưa nhìn thấy đại dương. Trong cú nhảy từ 19 sang 20, cảnh nước, cá và âm thanh hiện dần, bướm mờ đi; khi vào bậc 20 thì hoàn tất chuyển miền. Không có menu hoặc bản chơi đại dương riêng.
+
+Sau khi bắt đầu chơi, nhấn **F1** để mở/đóng bảng thử nghiệm. F1 không mở debug trong menu hay đoạn giới thiệu. Muốn kiểm tra nhanh các bậc, dùng F1 → Kiểm thử → Bậc đích → Đứng lên bậc đích.
 
 ## Bản DxLib này có gì?
 
 - Đường chơi 50 bậc, checkpoint mỗi 5 bậc, mây trượt/ẩn hiện/tan và đảo nghỉ.
-- Miền bướm ở bậc 10–20; **Đại dương lơ lửng ở bậc 21–30** với cá hề, cá cardinal, cá đuối và cá mập dài **360 đơn vị**, gần 19 bề rộng mây.
+- Miền bướm từ bậc 1–19; bậc **20 là mốc chuyển dần** sang đại dương. **Đại dương lơ lửng kéo dài tới hết bậc 40**, với cá hề, cá cardinal, cá đuối và cá mập dài **360 đơn vị**, gần 19 bề rộng mây. Cá mập chọn các điểm ngẫu nhiên phía trên người chơi và bơi mượt giữa các điểm đó; ngước camera lên để nhìn rõ.
 - Bọt khí, sương nước, tia trăng, ngày–đêm, ngân hà, shader mây, bóng nhân vật và hậu kỳ.
 - Nền nước và bọt khí được tổng hợp trên máy, không cần API hay credit. Âm tự dừng khi tạm dừng hoặc mất focus.
 - Viền checkpoint nằm trong cảnh 3D, nhận độ sâu và mờ theo sương.
