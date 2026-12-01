@@ -11,61 +11,16 @@ import zipfile
 NS = "http://schemas.microsoft.com/developer/msbuild/2003"
 ET.register_namespace("", NS)
 EXCLUDED_SOURCE = {"EditorApplication.cpp", "EditorApplication.h", "RenderStudio.cpp", "PlaySession.cpp", "PlaySession.h"}
-TAG = "dxlib-journey-20261201"
-PACKAGE_NAME = "MahoutsukaiNoHimitsu-DxLib-Journey-Windows-x64-2026-12-01"
+TAG = "dxlib-ja-20261201"
+PACKAGE_NAME = "MahoutsukaiNoHimitsu-DxLib-JA-Windows-x64-2026-12-01"
 
-README = """# 魔法使いの秘密 — Bí mật của phù thủy
-
-Game C++17 + **DxLib 3.24f** cho Windows x64: chạy, lấy đà và nhảy đôi qua 50 bậc mây.
-
-## Tải bản chơi
-
-Tải ZIP Windows x64 trong [GitHub Releases](https://github.com/nqxw1kqw/lillte-cloud-mage/releases/latest), giải nén toàn bộ rồi mở **MahoutsukaiNoHimitsu.exe**. Giữ thư mục `assets/` cạnh EXE. Người chơi không cần Visual Studio, Python hoặc cài DxLib.
-
-Chọn **Bắt đầu hành trình** để xem logo 4Crown Studio, ảnh tên game **魔法使いの秘密**, rồi chơi từ bậc 1. Đây là **một hành trình liên tục trong cùng EXE**: miền bướm từ bậc 1 tới mốc 20, đại dương từ mốc 20 đến hết bậc 40.
-
-Đứng ở bậc 19 chưa nhìn thấy đại dương. Trong cú nhảy từ 19 sang 20, cảnh nước, cá và âm thanh hiện dần, bướm mờ đi; khi vào bậc 20 thì hoàn tất chuyển miền. Không có menu hoặc bản chơi đại dương riêng.
-
-Sau khi bắt đầu chơi, nhấn **F1** để mở/đóng bảng thử nghiệm. F1 không mở debug trong menu hay đoạn giới thiệu. Muốn kiểm tra nhanh các bậc, dùng F1 → Kiểm thử → Bậc đích → Đứng lên bậc đích.
-
-## Bản DxLib này có gì?
-
-- Đường chơi 50 bậc, checkpoint mỗi 5 bậc, mây trượt/ẩn hiện/tan và đảo nghỉ.
-- Miền bướm từ bậc 1–19; bậc **20 là mốc chuyển dần** sang đại dương. **Đại dương lơ lửng kéo dài tới hết bậc 40**, với cá hề, cá cardinal, cá đuối và cá mập dài **360 đơn vị**, gần 19 bề rộng mây. Cá mập chọn các điểm ngẫu nhiên phía trên người chơi và bơi mượt giữa các điểm đó; ngước camera lên để nhìn rõ.
-- Bọt khí, sương nước, tia trăng, ngày–đêm, ngân hà, shader mây, bóng nhân vật và hậu kỳ.
-- Nền nước và bọt khí được tổng hợp trên máy, không cần API hay credit. Âm tự dừng khi tạm dừng hoặc mất focus.
-- Viền checkpoint nằm trong cảnh 3D, nhận độ sâu và mờ theo sương.
-- Tên game chính thức, ảnh tên game và logo studio đã có trong luồng mở đầu.
-
-## Điều khiển
-
-| Phím | Tác dụng |
-|---|---|
-| WASD / mũi tên | Di chuyển theo camera |
-| Shift | Chạy nhanh để lấy đà |
-| Space / chuột trái | Nhảy; thả rồi bấm thêm một lần để nhảy đôi |
-| Chuột | Xoay camera |
-| Q / E | Xoay nhân vật |
-| R | Chơi lại từ đầu |
-| Esc | Tạm dừng / xác nhận thoát |
-| F11 | Cửa sổ / toàn màn hình |
-| F1 | Bảng thử nghiệm và hiển thị |
-
-Rơi xuống biển sẽ thua; sau thời gian chờ, bấm nhảy để về checkpoint. Checkpoint chưa lưu qua lần đóng game.
-
-## Biên dịch mã nguồn
-
-Cần Windows, Visual Studio 2022 với C++ v143, Windows SDK và **DxLib 3.24f** tại `C:\\DxLib` hoặc biến `DXLIB_DIR`. Chạy `Build-DxLib.ps1`, hoặc mở `MahoutsukaiNoHimitsu.sln` rồi chọn Debug/Release x64. Solution chỉ có dự án game. Xem [hướng dẫn build](docs/build.md).
-
-Repo phát hành này không chứa ứng dụng Crow Engine, Godot, Studio hoặc mã nguồn engine riêng. Các lớp đọc cảnh, vật liệu và va chạm mà game đang sử dụng được giữ để mã nguồn biên dịch độc lập; công cụ chỉnh cảnh F4 sẵn có trong game vẫn thuộc runtime hiện tại.
-
-Xem [ghi công và giấy phép](CREDITS.md), [kiểm chứng](docs/validation.md). ZIP chơi chỉ có game và tài nguyên runtime.
-"""
+README = (Path(__file__).resolve().parents[1] / "docs/release-readme-ja.md").read_text(encoding="utf-8")
 
 CREDITS = """# Ghi công và giấy phép
 
 - Game: **魔法使いの秘密 / Bí mật của phù thủy**, 4Crown Studio.
 - DxLib **3.24f**, tác giả Takumi Yamada: https://dxlib.xsrv.jp/ . Thông báo đầy đủ của DxLib và thành phần đi kèm ở `licenses/DxLib-3.24f.txt`.
+- Font Nhật chính thức **Zen Maru Gothic Regular**, SIL Open Font License 1.1: `assets/fonts/ZenMaruGothic-OFL.txt`.
 - Font **Be Vietnam Pro**, SIL Open Font License 1.1: `assets/fonts/OFL.txt`.
 - Butterfly by Polyfork — https://polyfork.dev/asset/butterfly-base — chọn **CC BY 4.0**, giấy phép ở `assets/models/butterfly/LICENSE.txt`.
 - Clownfish by Polyfork — https://polyfork.dev/asset/clownfish-base — **CC BY 4.0**.
@@ -75,7 +30,7 @@ CREDITS = """# Ghi công và giấy phép
 
 Bốn giấy phép loài cá đi kèm trong `assets/models/ocean/*-LICENSE.txt`. Các bản dùng trong game đã chuyển GLB sang MV1, đổi hệ trục, chuẩn hóa màu và bake animation; kích thước cá mập được phóng đại khi vẽ. Giấy phép CC BY 4.0: https://creativecommons.org/licenses/by/4.0/ .
 
-Nền nước và bọt khí được tổng hợp bằng `tools/generate-ocean-audio.py`, không dùng bản thu bên ngoài. Ảnh logo và tên game do Shin cung cấp, giữ ảnh gốc và tạo bản sáng để dùng trên nền đen.
+Gió, tiếng ngân và cánh bướm được tổng hợp bằng `tools/generate-butterfly-audio.py`; nền nước và bọt khí bằng `tools/generate-ocean-audio.py`, không dùng bản thu bên ngoài. Ảnh logo và tên game do Shin cung cấp, giữ ảnh gốc và tạo bản sáng để dùng trên nền đen.
 """
 
 BUILD = """# Biên dịch bản game DxLib
@@ -129,6 +84,7 @@ def assets(source, output, development):
     paths += [p for p in (source / "assets/images/branding").iterdir() if p.is_file() and (development or p.name.endswith("-light.png"))]
     paths += [p for p in (source / "assets/shaders").iterdir() if p.is_file() and p.suffix.lower() in ({".pso", ".vso", ".hlsl", ".ps1"} if development else {".pso", ".vso"})]
     paths += [p for p in (source / "assets/sounds/ocean").iterdir() if p.is_file() and p.suffix.lower() in {".wav", ".json"}]
+    paths += [p for p in (source / "assets/sounds/butterfly").iterdir() if p.is_file() and p.suffix.lower() in {".wav", ".json"}]
     for path in paths:
         copy(path, output / path.relative_to(source))
     for name in ["MahoutsukaiNoHimitsu.scene"]:
@@ -192,11 +148,12 @@ def snapshot(source, output, dxlib):
     write(output / "docs/build.md", BUILD)
     write(output / "Build-DxLib.ps1", BUILD_PS, True)
     write(output / ".gitignore", ".vs/\nbin/\nobj/\ndist/\n*.user\n*.pdb\n*.obj\n*.log\nLog.txt\n.env\n.env.*\n__pycache__/\n")
-    for tool in ["package-dxlib.py", "generate-ocean-audio.py"]:
+    for tool in ["package-dxlib.py", "generate-ocean-audio.py", "generate-butterfly-audio.py"]:
         copy(source / "tools" / tool, output / "tools" / tool)
     for name in ["README.md", "OFL.txt"]:
         copy(source / "assets/fonts" / name, output / "assets/fonts" / name)
     copy(source / "assets/sounds/README.md", output / "assets/sounds/README.md")
+    copy(source / "docs/release-readme-ja.md", output / "docs/release-readme-ja.md")
     notice = dxlib / "DxLib.txt"
     data = notice.read_bytes()
     try:
@@ -215,8 +172,8 @@ def package(source, output):
     shortcuts(portable, True)
     for name in ["CREDITS.md", "licenses/DxLib-3.24f.txt"]:
         copy(source / name, portable / name)
-    write(portable / "README.md", README.split("## Biên dịch mã nguồn")[0] + "\nGiấy phép và ghi công: xem CREDITS.md.\n")
-    manifest = {"tag": TAG, "title": "魔法使いの秘密", "platform": "Windows x64", "dxlib": "3.24f", "shark_length": 360, "shark_motion": "smooth random waypoints overhead following player", "journey": {"butterflies_first": 1, "transition_stair": 20, "ocean_last": 40, "debug": "F1 after Start"}, "files": []}
+    write(portable / "README.md", README.split("## ソースからビルド")[0] + "\nライセンスとクレジット：CREDITS.mdを参照。\n")
+    manifest = {"tag": TAG, "title": "魔法使いの秘密", "platform": "Windows x64", "language": "ja-JP", "font": "Zen Maru Gothic", "butterfly_audio": "offline wind and fairy chimes, crossfade at stair 20", "dxlib": "3.24f", "shark_length": 360, "shark_motion": "smooth random waypoints overhead following player", "journey": {"butterflies_first": 1, "transition_stair": 20, "ocean_last": 40, "debug": "F1 after Start"}, "files": []}
     for path in sorted(portable.rglob("*")):
         if path.is_file():
             manifest["files"].append({"path": path.relative_to(portable).as_posix(), "bytes": path.stat().st_size, "sha256": hashlib.sha256(path.read_bytes()).hexdigest()})

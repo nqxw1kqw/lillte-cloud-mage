@@ -7,6 +7,14 @@ const wchar_t* StudioText::get(const wchar_t* vietnamese) const
     if(!japanese_ || !vietnamese)return vietnamese;
     struct Pair { const wchar_t* vi;const wchar_t* ja; };
     static constexpr Pair words[]={
+        {L"Tệp dự án không hợp lệ",L"プロジェクトファイルが正しくありません"},
+        {L"Đường dẫn cảnh phải nằm trong dự án",L"シーンのパスはプロジェクト内に指定してください"},
+        {L"Không đọc được dự án",L"プロジェクトを読み込めませんでした"},
+        {L"Không ghi được tệp dự án",L"プロジェクトファイルに書き込めませんでした"},
+        {L"Không lưu được dự án",L"プロジェクトを保存できませんでした"},
+        {L"Không tạo được đối tượng hành vi C++",L"C++の動作オブジェクトを作成できませんでした"},
+        {L"Hành vi C++ gặp lỗi khi khởi tạo",L"C++の動作の初期化中にエラーが発生しました"},
+        {L"Hành vi C++ gặp lỗi khi cập nhật",L"C++の動作の更新中にエラーが発生しました"},
         {L"Tìm kiếm đang mở đường dẫn kết quả · Xóa bộ lọc để thu gọn",L"検索結果への経路は展開中・検索を解除すると折りたためます"},
         {L"Đã mở nhánh · Không đổi cảnh",L"階層を展開・シーンは維持"},
         {L"Đã thu gọn nhánh · Không đổi cảnh",L"階層を折りたたみ・シーンは維持"},

@@ -8,33 +8,33 @@ int DeveloperMode::rowCount() const { return tab_==0?12:tab_==1?12:tab_==2?11:4;
 DeveloperMode::Row DeveloperMode::row(int index) const
 {
     const Row environment[]={
-        {L"Giờ tự động",Item::AutoTime,Kind::Toggle}, {L"Giờ thủ công",Item::Hour,Kind::Slider,0,23.99f},
-        {L"Mây nền ban ngày",Item::Clouds,Kind::Slider}, {L"Mây nền ban đêm",Item::NightClouds,Kind::Slider},
-        {L"Thiên hà",Item::Galaxy,Kind::Toggle}, {L"Độ sáng thiên hà",Item::Intensity,Kind::Slider,0,1.6f},
-        {L"Tốc độ quay",Item::Speed,Kind::Slider,0,Config::DEV_MAX_GALAXY_SPEED},
-        {L"Độ rộng dải sao",Item::Size,Kind::Slider,.3f,1.5f}, {L"Độ cao dải sao (độ)",Item::Elevation,Kind::Slider,0,60},
-        {L"Sương mù",Item::Fog,Kind::Toggle}, {L"Mây trang trí",Item::Scenery,Kind::Toggle},
-        {L"Đảo và di tích",Item::Islands,Kind::Toggle}};
+        {L"時刻の自動進行",Item::AutoTime,Kind::Toggle}, {L"時刻の手動設定",Item::Hour,Kind::Slider,0,23.99f},
+        {L"昼の背景雲",Item::Clouds,Kind::Slider}, {L"夜の背景雲",Item::NightClouds,Kind::Slider},
+        {L"天の川",Item::Galaxy,Kind::Toggle}, {L"天の川の明るさ",Item::Intensity,Kind::Slider,0,1.6f},
+        {L"回転速度",Item::Speed,Kind::Slider,0,Config::DEV_MAX_GALAXY_SPEED},
+        {L"星の帯の幅",Item::Size,Kind::Slider,.3f,1.5f}, {L"星の帯の仰角（度）",Item::Elevation,Kind::Slider,0,60},
+        {L"霧",Item::Fog,Kind::Toggle}, {L"飾り雲",Item::Scenery,Kind::Toggle},
+        {L"島と遺跡",Item::Islands,Kind::Toggle}};
     const Row events[]={
-        {L"Bướm trang trí",Item::Butterflies,Kind::Toggle}, {L"Sự kiện miền bướm",Item::Region,Kind::Choice},
-        {L"Bậc bắt đầu sự kiện",Item::FirstStair,Kind::Slider,1,Config::STAIR_COUNT},
-        {L"Bậc kết thúc sự kiện",Item::LastStair,Kind::Slider,1,Config::STAIR_COUNT},
-        {L"Bướm đổi màu hiếm",Item::Rare,Kind::Toggle}, {L"Bướm trên mỗi bệ vùng",Item::MothCount,Kind::Slider,0,Config::MOTH_COUNT},
-        {L"Chạy xem trước hiệu ứng",Item::Preview,Kind::Toggle}, {L"Thử ban ngày",Item::Day,Kind::Button},
-        {L"Thử hoàng hôn",Item::Sunset,Kind::Button}, {L"Thử đêm sao",Item::Night,Kind::Button},
-        {L"Đến miền bướm ban đêm",Item::ButterflyPreset,Kind::Button}, {L"Về thiết lập mặc định",Item::Defaults,Kind::Button}};
+        {L"蝶の表示",Item::Butterflies,Kind::Toggle}, {L"蝶の領域",Item::Region,Kind::Choice},
+        {L"開始段数",Item::FirstStair,Kind::Slider,1,Config::STAIR_COUNT},
+        {L"終了段数",Item::LastStair,Kind::Slider,1,Config::STAIR_COUNT},
+        {L"珍しい色の蝶",Item::Rare,Kind::Toggle}, {L"足場ごとの蝶の数",Item::MothCount,Kind::Slider,0,Config::MOTH_COUNT},
+        {L"エフェクトのプレビュー",Item::Preview,Kind::Toggle}, {L"昼をプレビュー",Item::Day,Kind::Button},
+        {L"夕暮れをプレビュー",Item::Sunset,Kind::Button}, {L"星空をプレビュー",Item::Night,Kind::Button},
+        {L"夜の蝶の領域へ移動",Item::ButterflyPreset,Kind::Button}, {L"初期設定に戻す",Item::Defaults,Kind::Button}};
     const Row testing[]={
-        {L"Dừng khi đóng bảng",Item::Pause,Kind::Toggle}, {L"Tốc độ mô phỏng",Item::TimeScale,Kind::Slider,.1f,2},
-        {L"Hiện biên va chạm mây",Item::Collisions,Kind::Toggle}, {L"Bậc đích",Item::Stair,Kind::Slider,1,Config::STAIR_COUNT},
-        {L"Đứng lên bậc đích",Item::Teleport,Kind::Button}, {L"Seed sinh màn",Item::Seed,Kind::Slider,1,Config::DEV_MAX_SEED},
-        {L"Sinh lại 50 bậc với seed",Item::Regenerate,Kind::Button}, {L"Tiến một bước (F6)",Item::Step,Kind::Button},
-        {L"Thử trạng thái thắng",Item::Win,Kind::Button}, {L"Thử rơi xuống biển",Item::Fall,Kind::Button},
-        {L"Về thiết lập mặc định",Item::Defaults,Kind::Button}};
+        {L"パネルを閉じても停止",Item::Pause,Kind::Toggle}, {L"シミュレーション速度",Item::TimeScale,Kind::Slider,.1f,2},
+        {L"雲の当たり判定を表示",Item::Collisions,Kind::Toggle}, {L"移動先の段数",Item::Stair,Kind::Slider,1,Config::STAIR_COUNT},
+        {L"指定した段へ移動",Item::Teleport,Kind::Button}, {L"ステージ生成シード",Item::Seed,Kind::Slider,1,Config::DEV_MAX_SEED},
+        {L"シードから50段を再生成",Item::Regenerate,Kind::Button}, {L"1フレーム進める（F6）",Item::Step,Kind::Button},
+        {L"クリア状態をテスト",Item::Win,Kind::Button}, {L"海への落下をテスト",Item::Fall,Kind::Button},
+        {L"初期設定に戻す",Item::Defaults,Kind::Button}};
     const Row display[]={
-        {L"Toàn màn hình (F11)",Item::Fullscreen,Kind::Toggle},
-        {L"Ưu tiên FPS (giảm cỡ cảnh 3D)",Item::PreferFps,Kind::Toggle},
-        {L"Màu phim và quầng sáng",Item::PostProcess,Kind::Toggle},
-        {L"Tối ưu nền trời và ngân hà",Item::OptimizeSky,Kind::Toggle}};
+        {L"全画面表示（F11）",Item::Fullscreen,Kind::Toggle},
+        {L"FPS優先（3D解像度を下げる）",Item::PreferFps,Kind::Toggle},
+        {L"色調補正とブルーム",Item::PostProcess,Kind::Toggle},
+        {L"空と天の川を最適化",Item::OptimizeSky,Kind::Toggle}};
     index=std::clamp(index,0,rowCount()-1);
     return tab_==0?environment[index]:tab_==1?events[index]:tab_==2?testing[index]:display[index];
 }
@@ -58,9 +58,9 @@ float DeveloperMode::value(Item item) const
 }
 const wchar_t* DeveloperMode::regionLabel() const
 {
-    if(settings_.region==1) return L"Bật quanh nhân vật";
-    if(settings_.region==2) return L"Tắt sự kiện";
-    swprintf_s(regionText_,L"Theo bậc %d–%d",settings_.firstStair,settings_.lastStair);
+    if(settings_.region==1) return L"プレイヤー周辺に表示";
+    if(settings_.region==2) return L"表示しない";
+    swprintf_s(regionText_,L"%d〜%d段で表示",settings_.firstStair,settings_.lastStair);
     return regionText_;
 }
 DeveloperMode::Command DeveloperMode::change(Item item,float value)
@@ -103,20 +103,20 @@ const wchar_t* DeveloperMode::description() const
 {
     switch(row(focus_).item)
     {
-    case Item::Hour:return L"Chọn giờ sẽ chuyển sang thời gian thủ công.";
-    case Item::Pause:return L"Đóng bảng vẫn dừng game. Dùng F6 để tiến từng bước.";
-    case Item::Preview:return L"Chạy hình ảnh của hiệu ứng, giữ nhân vật và vật lý đứng yên.";
-    case Item::Teleport:return L"Đặt chân an toàn trên bậc đã chọn và xóa vận tốc cũ.";
-    case Item::Regenerate:return L"Tạo lượt thử mới với seed đã chọn.";
-    case Item::Win:return L"Đến bậc cuối và chạy điều kiện thắng thật của game.";
-    case Item::Fall:return L"Đặt nhân vật ngoài mây. Đóng bảng để thử rơi biển.";
-    case Item::Fullscreen:return L"F11 đổi nhanh toàn màn hình, giữ nguyên lượt chơi.";
-    case Item::PreferFps:return L"Khi toàn màn hình lớn: cảnh 3D tối đa Full HD, chữ giữ nét gốc.";
-    case Item::PostProcess:return L"Chỉnh màu và quầng sáng chỉ trên cảnh 3D; không làm mờ HUD.";
-    case Item::OptimizeSky:return L"Tính nền trời ở nửa cỡ; sao, trăng và mặt trời vẫn nét.";
-    case Item::Defaults:return L"Đặt lại thiết lập thử; giữ vị trí và lượt chơi hiện tại.";
-    case Item::Region:return L"Theo khoảng bậc, ép bật quanh nhân vật hoặc tắt sự kiện.";
-    default:return L"Kéo thanh hoặc dùng các phím mũi tên để điều chỉnh.";
+    case Item::Hour:return L"時刻を選ぶと手動設定に切り替わります。";
+    case Item::Pause:return L"パネルを閉じても停止。F6で1フレームずつ進みます。";
+    case Item::Preview:return L"プレイヤーと物理演算を止め、エフェクトだけを再生します。";
+    case Item::Teleport:return L"速度をリセットし、選んだ段へ安全に移動します。";
+    case Item::Regenerate:return L"選んだシードで新しいステージを生成します。";
+    case Item::Win:return L"最終段へ移動し、実際のクリア判定を実行します。";
+    case Item::Fall:return L"雲の外へ移動。パネルを閉じると落下します。";
+    case Item::Fullscreen:return L"F11でプレイを継続したまま全画面を切り替えます。";
+    case Item::PreferFps:return L"3D描画を最大Full HDに抑え、文字の鮮明さを保ちます。";
+    case Item::PostProcess:return L"3Dシーンに色調補正とブルームを適用します。";
+    case Item::OptimizeSky:return L"空の背景を半分の解像度で描画。星・月・太陽は鮮明に表示。";
+    case Item::Defaults:return L"現在位置とプレイ状態を保ち、テスト設定を初期化します。";
+    case Item::Region:return L"段数に連動・プレイヤー周辺に表示・非表示から選びます。";
+    default:return L"スライダーをドラッグするか、矢印キーで調整。";
     }
 }
 

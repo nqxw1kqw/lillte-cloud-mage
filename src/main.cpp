@@ -96,6 +96,11 @@ namespace
 
     void showError(const wchar_t* text)
     {
+#ifndef DXLIB_EDITOR_BUILD
+        StudioText language;
+        language.setJapanese(true);
+        text=language.get(text);
+#endif
         MessageBoxW(nullptr, text, Config::WINDOW_TITLE, MB_OK | MB_ICONERROR);
     }
 
@@ -105,25 +110,25 @@ namespace
         switch (e)
         {
         case Render::InitError::ZBuffer:
-            return L"Không bật được Z-buffer 3D. Hãy cập nhật driver card đồ họa rồi thử lại.";
+            return L"3D深度バッファを初期化できません。グラフィックスドライバーを更新してください。";
         case Render::InitError::Culling:
-            return L"Không thiết lập được chế độ vẽ mặt đa giác 3D. Hãy cập nhật driver card đồ họa rồi thử lại.";
+            return L"3D描画を設定できません。グラフィックスドライバーを更新してください。";
         case Render::InitError::Fog:
-            return L"Không thiết lập được hiệu ứng sương mù. Hãy cập nhật driver card đồ họa rồi thử lại.";
+            return L"霧を設定できません。グラフィックスドライバーを更新してください。";
         case Render::InitError::Light:
-            return L"Không thiết lập được ánh sáng 3D. Hãy cập nhật driver card đồ họa rồi thử lại.";
+            return L"3D照明を設定できません。グラフィックスドライバーを更新してください。";
         case Render::InitError::Material:
-            return L"Không thiết lập được vật liệu 3D. Hãy cập nhật driver card đồ họa rồi thử lại.";
+            return L"3Dマテリアルを設定できません。グラフィックスドライバーを更新してください。";
         case Render::InitError::Font:
-            return L"Không tạo được font để hiển thị tiếng Việt. Hãy kiểm tra thư mục assets/fonts.";
+            return L"日本語フォントを作成できません。assets/fontsフォルダーを確認してください。";
         case Render::InitError::Models:
-            return L"Không nạp được model hoặc texture. Hãy kiểm tra thư mục assets/models đi cùng game.";
+            return L"モデルまたはテクスチャを読み込めません。assets/modelsを確認してください。";
         case Render::InitError::Sky:
-            return L"Không nạp được hiệu ứng trời. Hãy kiểm tra assets/shaders/sky.pso và card đồ họa hỗ trợ Direct3D 11.";
+            return L"空のシェーダーを読み込めません。assets/shaders/sky.psoとDirect3D 11への対応を確認してください。";
         case Render::InitError::None:
             break;
         }
-        return L"Không khởi tạo được phần vẽ của game.";
+        return L"ゲームの描画を初期化できませんでした。";
     }
 
     enum class GpuMode
@@ -288,13 +293,13 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR arguments, _In
     std::filesystem::path projectPath;
     std::wstring stopName,readyName;
     int argumentCount=0;wchar_t** wideArguments=CommandLineToArgvW(GetCommandLineW(),&argumentCount);
-    if(!wideArguments) {showError(L"Không đọc được tham số khởi động.");return -1;}
+    if(!wideArguments) {showError(L"起動引数を読み取れませんでした。");return -1;}
     for(int i=1;i<argumentCount;++i)
     {
         const std::wstring key=wideArguments[i];
         if(key==L"--project" || key==L"--editor-stop" || key==L"--editor-ready")
         {
-            if(i+1>=argumentCount) {LocalFree(wideArguments);showError(L"Thiếu giá trị tham số khởi động.");return -1;}
+            if(i+1>=argumentCount) {LocalFree(wideArguments);showError(L"起動引数の値が指定されていません。");return -1;}
             const std::wstring value=wideArguments[++i];
             if(key==L"--project")projectPath=std::filesystem::absolute(value);
             else if(key==L"--editor-stop")stopName=value;
@@ -306,7 +311,7 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR arguments, _In
     if(!stopName.empty())events.stop=OpenEventW(SYNCHRONIZE,FALSE,stopName.c_str());
     if(!readyName.empty())events.ready=OpenEventW(EVENT_MODIFY_STATE,FALSE,readyName.c_str());
     if((!stopName.empty() && !events.stop) || (!readyName.empty() && !events.ready))
-        {showError(L"Không kết nối được phiên chạy thử của editor.");return -1;}
+        {showError(L"エディターのテスト実行に接続できませんでした。");return -1;}
     bool worldOnly=false;
     std::wstring runtimeTitle=applicationTitle();
 #ifndef DXLIB_EDITOR_BUILD
@@ -332,7 +337,7 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR arguments, _In
 #ifndef _DEBUG
     if (SetOutApplicationLogValidFlag(FALSE) == -1)
     {
-        showError(L"Không tắt được file log của DxLib.");
+        showError(L"DxLibのログ出力を無効にできませんでした。");
         return -1;
     }
 #endif
@@ -349,7 +354,7 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR arguments, _In
     {
         if (!selectedGpu.hasAdapter || SetUseDirect3D11AdapterLUID(&selectedGpu.luid) == -1)
         {
-            showError(L"Không chọn được GPU NVIDIA theo cờ --force-rtx. Hãy mở bình thường để game tự chọn card đồ họa của máy.");
+            showError(L"--force-rtxでNVIDIA GPUを選択できません。通常起動してGPUを自動選択してください。");
             return -1;
         }
     }
@@ -364,45 +369,45 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR arguments, _In
     Display display;
     if (!display.configure(lowVram))
     {
-        showError(L"Không thiết lập được chế độ toàn màn hình.");
+        showError(L"全画面表示を設定できませんでした。");
         return -1;
     }
     if (ChangeWindowMode(TRUE) != DX_CHANGESCREEN_OK)
     {
-        showError(L"Không chuyển được sang chế độ cửa sổ.");
+        showError(L"ウィンドウ表示に切り替えられませんでした。");
         return -1;
     }
     if (SetGraphMode(display.windowWidth(), display.windowHeight(), Config::COLOR_BIT_DEPTH) != DX_CHANGESCREEN_OK)
     {
-        showError(L"Không đặt được kích thước màn hình game. Hãy kiểm tra card đồ họa và thử lại.");
+        showError(L"画面サイズを設定できません。グラフィックス設定を確認してください。");
         return -1;
     }
     if (SetMainWindowText(runtimeTitle.c_str()) == -1)
     {
-        showError(L"Không đặt được tiêu đề cửa sổ.");
+        showError(L"ウィンドウのタイトルを設定できませんでした。");
         return -1;
     }
     // Vẫn chạy vòng lặp khi mất focus để ProcessMessage/ScreenFlip đều đặn và dt
     // không dồn lại; Game tự tạm dừng ván chơi khi cửa sổ không được chọn.
     if (SetAlwaysRunFlag(TRUE) == -1)
     {
-        showError(L"Không thiết lập được chế độ chạy nền.");
+        showError(L"バックグラウンド実行を設定できませんでした。");
         return -1;
     }
 
 #ifdef DXLIB_EDITOR_BUILD
-    if(SetWindowUserCloseEnableFlag(FALSE)==-1) {showError(L"Không thiết lập được bảo vệ cảnh chưa lưu.");return -1;}
+    if(SetWindowUserCloseEnableFlag(FALSE)==-1) {showError(L"未保存シーンの保護を設定できませんでした。");return -1;}
 #endif
     // Phiên F5 đã có event và job riêng; không dùng khóa một tiến trình của DxLib.
     // Khóa đó chặn cả phiên thử hợp lệ khi một game khác cùng EXE đang mở.
     if(events.stop && events.ready && SetDoubleStartValidFlag(TRUE)==-1)
     {
-        showError(L"Không thiết lập được phiên chạy thử độc lập.");return -1;
+        showError(L"独立したテスト実行を設定できませんでした。");return -1;
     }
     if (DxLib_Init() == -1)
     {
         DxLib_End();
-        showError(L"Không khởi tạo được DxLib. Hãy kiểm tra card đồ họa và DirectX rồi thử lại.");
+        showError(L"DxLibを初期化できません。グラフィックス環境とDirectXを確認してください。");
         return -1;
     }
     DxLibGuard guard;
@@ -411,7 +416,7 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR arguments, _In
         const auto actual = GetUseDirect3D11AdapterLUID();
         if (actual.LowPart != selectedGpu.luid.LowPart || actual.HighPart != selectedGpu.luid.HighPart)
         {
-            showError(L"Game chưa sử dụng đúng GPU NVIDIA đã chọn.");
+            showError(L"選択したNVIDIA GPUを使用できていません。");
             return -1;
         }
     }
@@ -421,7 +426,7 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR arguments, _In
     {
         if (SetWindowSize(display.windowWidth(),display.windowHeight())==-1 || SetDrawScreen(DX_SCREEN_BACK) == -1)
         {
-            showError(L"Không thiết lập được màn hình vẽ.");
+            showError(L"描画先を設定できませんでした。");
             return -1;
         }
 
@@ -462,7 +467,7 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR arguments, _In
             game->Update(dt);
             if(events.ready && !readySignalled && game->ready() && game->initError()==Render::InitError::None)
             {
-                if(!SetEvent(events.ready)) {showError(L"Không báo được trạng thái nạp cảnh.");return -1;}
+                if(!SetEvent(events.ready)) {showError(L"シーンの読み込み状態を通知できませんでした。");return -1;}
                 readySignalled=true;
             }
             if (game->initError()!=Render::InitError::None)
@@ -472,7 +477,7 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR arguments, _In
             }
             if(game->takeFullscreenRequest())
             {
-                if(!display.toggle()) showError(L"Không chuyển được chế độ hiển thị. Hãy thử lại bằng F11.");
+                if(!display.toggle()) showError(L"表示モードを切り替えられません。F11でもう一度お試しください。");
                 game->displayChanged(display.fullscreen());
                 last=GetNowHiPerformanceCount();
             }
@@ -491,7 +496,7 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR arguments, _In
     }
     catch (const std::exception&)
     {
-        showError(L"Game gặp lỗi không mong muốn và phải đóng.");
+        showError(L"予期しないエラーが発生したため、ゲームを終了します。");
         return -1;
     }
 

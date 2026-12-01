@@ -1,19 +1,20 @@
-# Kiểm chứng hành trình DxLib ngày 01/12/2026
+# Kiểm chứng bản tiếng Nhật — 2026-12-01
 
-## Hành vi bản này
+- Build game-only **Debug/Release x64** thành công, không có cảnh báo trong kết quả MSBuild; DxLib giữ **3.24f**.
+- **62 nhóm kiểm tra native đạt**: [báo cáo](japanese-butterfly-tests/ocean-verification.json). Bao gồm nhảy đôi, đáp mây, rơi biển, checkpoint/reset, chuyển world trong cú nhảy 19→20, đại dương tới hết 40, cá mập, F1 sau Start, fullscreen và khởi tạo/dừng sạch tiến trình Debug/Release.
+- **483 ký tự giao diện** có glyph trong **Zen Maru Gothic Regular** đóng gói. So sánh bảng `name` của font được GDI chọn với tệp TTF đi kèm, xác nhận không dùng font hệ thống thay thế.
+- Kiểm tra âm thanh thật qua DxLib: tải WAV, con trỏ phát, pause/resume, chuyển dần bướm→nước, không bật lại sau 40, checkpoint/reset, reload/dọn handle và thiếu file.
+- ZIP **68 tệp runtime** theo manifest; đã xác minh kích thước/SHA-256 từng tệp, giải nén sang thư mục mới và chạy EXE từ thư mục làm việc khác. Cả mở menu bình thường và vào thẳng game đều báo nạp xong và thoát mã 0: [báo cáo gói](japanese-butterfly-tests/package-verification.json).
+- ZIP không chứa ứng dụng engine/Studio/Godot, nguồn model GLB hoặc PDB. Nguồn Player/Cloud/Camera/Input giữ nguyên so với bản hành trình trước.
 
-Một EXE và một hành trình. Bậc 1–19 có bướm, bậc 20 là mốc chuyển dần sang đại dương, miền nước kéo dài đến hết bậc 40. Đứng ở bậc 19 và nhìn về phía bậc 20 không thấy đại dương. Trong cú nhảy 19 → 20, cả cảnh nước và cá hiện dần, bướm mờ đi. Đứng ở mép bậc 20 cũng hoàn tất chuyển miền.
+## Ảnh kiểm tra native
 
-Cá mập dài 360 đơn vị bơi phía trên người chơi, chọn tọa độ ngẫu nhiên theo seed của lượt chơi. Nội suy liên tục cả vị trí và hướng giữa các điểm. Vùng bơi đi theo người chơi; các đàn cá thường/cá đuối giữ tọa độ world. Cá mập không có collider hoặc AI tấn công. Menu không có lựa chọn đại dương/debug riêng; F1 chỉ mở bảng thử nghiệm sau khi bắt đầu.
+- [Menu tiếng Nhật](japanese-butterfly-tests/release-menu.png)
+- [HUD miền bướm](japanese-butterfly-tests/japanese-butterfly-hud.png)
+- [Bảng F1](japanese-butterfly-tests/release-f1-debug.png)
+- [Thông báo thua](japanese-butterfly-tests/japanese-game-over.png)
+- [Tạm dừng](japanese-butterfly-tests/japanese-paused.png)
+- [Chuyển sang bậc 20](japanese-butterfly-tests/journey-19-to-20-blend.png)
+- [Đại dương](japanese-butterfly-tests/journey-20-ocean.png)
 
-## Kết quả
-
-- Một dự án Visual Studio chỉ build game. Debug x64 và Release x64 thành công, 0 cảnh báo, 0 lỗi. Không đưa ứng dụng Studio, Godot hoặc engine riêng lên repo.
-- [Bộ kiểm tra native](journey-tests/ocean-verification.json): **56 nhóm đã qua**.
-- Đã dùng controller/vật lý thật để nhảy từ bậc 19 sang 20, ghi từng khung mức chuyển và xác nhận có trạng thái trung gian rồi hoàn tất khi đáp. Camera nhìn sang miền nước khi đang đứng ở 19 vẫn không làm lộ nền/cá/bọt.
-- Kiểm tra bậc 1 có bướm, bậc 20/40 có nước, bậc 41 ra khỏi miền, reset về bướm; nhảy đôi, đáp mây, rơi biển, checkpoint và hồi sinh đã qua.
-- Kiểm tra 299 mối nối quỹ đạo ngẫu nhiên của cá mập: không nhảy vị trí hoặc quay gấp tại điểm nối, duy trì độ cao trên đầu player. Khi player đổi vị trí, vùng bơi đi theo; cá thường không bị kéo theo.
-- Kiểm tra cả menu/ảnh tên game, bảng F1 sau Start, ngày–đêm, sương, shader/hậu kỳ, âm thanh và giải phóng tài nguyên. EXE Debug/Release mới build đều nạp xong và đóng sạch bằng giao thức chạy thử.
-- Đã xem các ảnh renderer thật: bậc 19 chưa có nước, trạng thái chuyển giữa cú nhảy, bậc 20 đã vào nước và góc ngước nhìn cá mập trên đầu.
-
-Kiểm tra gói ZIP ngoài dự án được ghi riêng ở `journey-tests/final-package-smoke.json`. Manifest trong ZIP và `SHA256SUMS.txt` đối chiếu từng tệp/gói. Chưa chơi tay trọn 50 bậc hoặc kiểm tra trên máy Windows khác; chưa đánh giá âm lượng bằng tai trên tai nghe người nhận.
+Ảnh từ kiểm thử tự động không phải phép đo FPS gameplay. Các kiểm tra trên không thay thế việc chơi toàn bộ 50 bậc bằng tay.

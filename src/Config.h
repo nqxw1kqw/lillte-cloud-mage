@@ -351,56 +351,56 @@ namespace Config
     constexpr float FADE_OCCUPANT_GRACE = 0.20f;
     constexpr int CHECKPOINT_INTERVAL = 5;
     constexpr std::array<StepProfile,STAIR_COUNT> LEVEL_STEPS{{
-        {CloudMotion::Static,0.000f,0.000f,0.000f,0.000f,false,false,L"Khởi hành",L"WASD để chạy, chuột để nhìn quanh."},
-        {CloudMotion::Static,0.000f,0.000f,0.000f,0.000f,false,false,L"Nhảy thẳng",L"Lấy đà rồi bấm Space để bật nhảy."},
-        {CloudMotion::Static,0.000f,0.000f,0.000f,0.000f,false,false,L"Lệch phải",L"Giữ D hoặc chỉnh góc chạy trước khi bật."},
-        {CloudMotion::Static,0.000f,0.000f,0.000f,0.000f,false,false,L"Lệch trái",L"Giữ A để chỉnh hướng trên không."},
-        {CloudMotion::Static,0.000f,0.000f,0.000f,0.000f,false,false,L"Điểm nghỉ",L"Đáp vững để lưu điểm hồi sinh."},
-        {CloudMotion::Static,0.000f,0.000f,0.000f,0.000f,false,false,L"Bệ rộng",L"Có chỗ để lấy đà và căn camera."},
-        {CloudMotion::Static,0.000f,0.000f,0.000f,0.000f,false,false,L"Lấy đà",L"Chạy một đoạn để đầy thanh đà."},
-        {CloudMotion::Static,0.000f,0.000f,0.000f,0.000f,false,false,L"Nhảy đôi",L"Thả rồi bấm Space lần hai để lên cao."},
-        {CloudMotion::Static,0.000f,0.000f,0.000f,0.000f,false,false,L"Đọc đường",L"Quan sát bệ tiếp theo trước khi nhảy."},
-        {CloudMotion::Static,0.000f,0.000f,0.000f,0.000f,false,false,L"Đảo nghỉ",L"Ghé ghế đọc ghi chép, chuẩn bị đi tiếp."},
-        {CloudMotion::Static,0.000f,0.000f,0.000f,3.000f,false,false,L"Mây sắp tan",L"Mây tan sau khi đáp. Giữ nhịp đi tiếp."},
-        {CloudMotion::Static,0.000f,0.000f,0.000f,3.000f,false,false,L"Nối cú nhảy",L"Quan sát cảnh báo, rời bệ trước khi tan."},
-        {CloudMotion::Static,0.000f,0.000f,0.000f,0.000f,false,false,L"Bệ quan sát",L"Chờ xem mây trượt rồi chọn lúc bật."},
-        {CloudMotion::Sine,3.000f,8.000f,0.000f,0.000f,false,false,L"Mây trượt chậm",L"Chọn lúc mây tới gần để bật nhảy."},
-        {CloudMotion::Static,0.000f,0.000f,0.000f,0.000f,false,false,L"Điểm nghỉ",L"Đáp vững để lưu và bắt đầu chặng mới."},
-        {CloudMotion::Sine,3.000f,4.500f,0.000f,0.000f,false,false,L"Qua lại",L"Đọc quỹ đạo sáng và chọn nhịp nhảy."},
-        {CloudMotion::Sine,3.000f,4.500f,0.500f,0.000f,false,false,L"Qua lại lệch pha",L"Chờ mây quay về phía đường đi."},
-        {CloudMotion::Sine,3.000f,4.000f,0.000f,0.000f,false,false,L"Giữ nhịp",L"Quan sát điểm đảo chiều trước khi bật."},
-        {CloudMotion::Sine,3.000f,3.500f,0.500f,0.000f,false,false,L"Lệch pha",L"Mây sau đi khác nhịp với mây trước."},
-        {CloudMotion::Static,0.000f,0.000f,0.000f,0.000f,false,false,L"Điểm nghỉ",L"Đứng lại nhìn đường rồi đi tiếp."},
-        {CloudMotion::Sine,3.000f,3.000f,0.000f,0.000f,false,false,L"Đổi pha",L"Chờ khoảng trống ngang thu hẹp."},
-        {CloudMotion::Sine,3.000f,3.000f,0.500f,0.000f,false,false,L"Đối nhịp",L"Quan sát cả điểm bật và điểm đáp."},
-        {CloudMotion::Sine,2.600f,2.200f,0.000f,0.000f,false,false,L"Nhịp nhanh",L"Giữ Shift khi cần thêm tầm ngang."},
-        {CloudMotion::Sine,2.600f,2.200f,0.500f,0.000f,false,false,L"Nhịp nhanh lệch pha",L"Canh thời điểm thay vì nhảy liên tục."},
-        {CloudMotion::Static,0.000f,0.000f,0.000f,0.000f,false,false,L"Điểm nghỉ",L"Điểm thử lại cho đoạn nhịp nhanh."},
-        {CloudMotion::Sine,2.400f,2.000f,0.000f,0.000f,false,false,L"Cửa sổ ngắn",L"Chọn lúc mây ở gần đường nhảy."},
-        {CloudMotion::Sine,2.200f,1.800f,0.500f,0.000f,false,false,L"Căn đúng nhịp",L"Giữ vững hướng và canh lần nhảy đôi."},
-        {CloudMotion::Static,0.000f,0.000f,0.000f,0.000f,false,false,L"Khoảng lặng",L"Đứng nghỉ và xem đoạn tiếp theo."},
-        {CloudMotion::Sine,2.200f,1.800f,0.000f,0.000f,false,false,L"Thử nhịp",L"Dấu đáp cho biết điểm chạm dự kiến."},
-        {CloudMotion::Static,0.000f,0.000f,0.000f,0.000f,false,false,L"Điểm nghỉ",L"Chuẩn bị cho các kiểu chuyển động mới."},
-        {CloudMotion::Triangle,3.000f,3.000f,0.000f,0.000f,false,false,L"Đổi hướng",L"Mây đảo chiều rõ ở hai đầu quỹ đạo."},
-        {CloudMotion::Triangle,3.000f,3.000f,0.500f,0.000f,false,false,L"Đổi hướng lệch pha",L"Chờ đầu mây quay lại phía mình."},
-        {CloudMotion::Triangle,2.600f,2.600f,0.250f,0.000f,false,false,L"Đảo chiều nhanh",L"Đừng chỉ nhảy theo hướng mây vừa đi."},
-        {CloudMotion::DoublePulse,2.400f,2.800f,0.000f,0.000f,false,false,L"Nhịp đôi",L"Hai lượt ngắn rồi có khoảng nghỉ."},
-        {CloudMotion::Static,0.000f,0.000f,0.000f,0.000f,false,false,L"Điểm nghỉ",L"Đáp vững trước đoạn mây có giới hạn."},
-        {CloudMotion::Sine,2.400f,2.400f,0.000f,2.800f,false,false,L"Trượt và tan",L"Đọc nhịp rồi rời bệ trong thời gian báo."},
-        {CloudMotion::Sine,2.400f,2.200f,0.500f,2.800f,false,false,L"Trượt và tan",L"Lấy đà ngay khi đã đáp vững."},
-        {CloudMotion::Sine,2.400f,2.200f,0.500f,2.800f,false,false,L"Nối nhịp",L"Có thể nhảy đôi để sửa đường bay."},
-        {CloudMotion::Sine,2.400f,2.200f,0.000f,0.000f,false,false,L"Đối nhịp",L"Mây quay ngược nhịp với bệ vừa rời."},
-        {CloudMotion::Static,0.000f,0.000f,0.000f,0.000f,false,false,L"Điểm nghỉ",L"Chặng cuối ở phía trước. Có thể nghỉ."},
-        {CloudMotion::Irregular,2.600f,2.500f,0.000f,0.000f,false,false,L"Nhịp không đều",L"Đọc chuyển động thay vì đếm đều."},
-        {CloudMotion::Irregular,2.400f,2.200f,0.250f,0.000f,false,false,L"Đổi tốc độ",L"Quan sát lúc mây chậm lại."},
-        {CloudMotion::Irregular,2.200f,2.000f,0.000f,0.000f,false,false,L"Đọc tín hiệu",L"Có thể đứng đây chờ mây tiếp theo sáng."},
-        {CloudMotion::Sine,2.400f,2.400f,0.000f,0.000f,true,false,L"Mây ẩn hiện",L"Chỉ đáp khi mây sáng; viền đỏ là mây mờ."},
-        {CloudMotion::Static,0.000f,0.000f,0.000f,0.000f,false,false,L"Điểm nghỉ cuối",L"Đáp để lưu trước đoạn kết."},
-        {CloudMotion::Sine,2.200f,2.000f,0.000f,2.200f,false,false,L"Mây đuổi",L"Thời gian ngắn hơn, luôn có cảnh báo."},
-        {CloudMotion::Sine,2.400f,2.200f,0.500f,0.000f,false,true,L"Đổi sắc nhịp",L"Màu viền đổi theo nhịp; mặt mây luôn đáp được."},
-        {CloudMotion::DoublePulse,2.400f,2.600f,0.000f,0.000f,false,false,L"Tổng hợp nhịp đôi",L"Chờ khoảng nghỉ để lấy đà."},
-        {CloudMotion::Irregular,2.200f,2.400f,0.000f,2.800f,false,false,L"Thử thách cuối",L"Chú ý thời gian tan rồi tới bệ đích."},
-        {CloudMotion::Static,0.000f,0.000f,0.000f,0.000f,false,false,L"Đích 50",L"Đáp vững để hoàn thành bản thử."},
+        {CloudMotion::Static,0.000f,0.000f,0.000f,0.000f,false,false,L"旅立ち",L"WASDで移動、マウスで周囲を見渡す。"},
+        {CloudMotion::Static,0.000f,0.000f,0.000f,0.000f,false,false,L"まっすぐ跳ぼう",L"助走をつけてSpaceでジャンプ。"},
+        {CloudMotion::Static,0.000f,0.000f,0.000f,0.000f,false,false,L"右へ進もう",L"Dを押すか、跳ぶ前に進む向きを調整。"},
+        {CloudMotion::Static,0.000f,0.000f,0.000f,0.000f,false,false,L"左へ進もう",L"空中でAを押して進む向きを調整。"},
+        {CloudMotion::Static,0.000f,0.000f,0.000f,0.000f,false,false,L"チェックポイント",L"しっかり着地すると復帰地点を記録。"},
+        {CloudMotion::Static,0.000f,0.000f,0.000f,0.000f,false,false,L"広い足場",L"助走とカメラ調整に十分な広さ。"},
+        {CloudMotion::Static,0.000f,0.000f,0.000f,0.000f,false,false,L"助走",L"走って助走ゲージをためよう。"},
+        {CloudMotion::Static,0.000f,0.000f,0.000f,0.000f,false,false,L"二段ジャンプ",L"Spaceを離してもう一度押すと、さらに高く。"},
+        {CloudMotion::Static,0.000f,0.000f,0.000f,0.000f,false,false,L"道を見極めよう",L"跳ぶ前に次の足場を確認しよう。"},
+        {CloudMotion::Static,0.000f,0.000f,0.000f,0.000f,false,false,L"憩いの島",L"ベンチの手記を読んで、次の旅へ。"},
+        {CloudMotion::Static,0.000f,0.000f,0.000f,3.000f,false,false,L"消えゆく雲",L"着地すると雲が消え始める。足を止めずに。"},
+        {CloudMotion::Static,0.000f,0.000f,0.000f,3.000f,false,false,L"跳躍をつなごう",L"警告を見て、雲が消える前に跳ぼう。"},
+        {CloudMotion::Static,0.000f,0.000f,0.000f,0.000f,false,false,L"見晴らしの足場",L"動く雲を見て、跳ぶタイミングを選ぼう。"},
+        {CloudMotion::Sine,3.000f,8.000f,0.000f,0.000f,false,false,L"ゆっくり動く雲",L"雲が近づいてきたらジャンプ。"},
+        {CloudMotion::Static,0.000f,0.000f,0.000f,0.000f,false,false,L"チェックポイント",L"着地して復帰地点を記録し、次の区間へ。"},
+        {CloudMotion::Sine,3.000f,4.500f,0.000f,0.000f,false,false,L"行ったり来たり",L"光の軌道を見て、跳ぶタイミングを選ぼう。"},
+        {CloudMotion::Sine,3.000f,4.500f,0.500f,0.000f,false,false,L"ずれた往復",L"雲が進路に戻ってくるのを待とう。"},
+        {CloudMotion::Sine,3.000f,4.000f,0.000f,0.000f,false,false,L"リズムを保とう",L"雲が折り返す位置を見てから跳ぼう。"},
+        {CloudMotion::Sine,3.000f,3.500f,0.500f,0.000f,false,false,L"ずれるリズム",L"次の雲は、今の雲とは違うリズムで動く。"},
+        {CloudMotion::Static,0.000f,0.000f,0.000f,0.000f,false,false,L"チェックポイント",L"ひと息ついて、進む道を確かめよう。"},
+        {CloudMotion::Sine,3.000f,3.000f,0.000f,0.000f,false,false,L"リズムの切り替え",L"横のすき間が狭くなるのを待とう。"},
+        {CloudMotion::Sine,3.000f,3.000f,0.500f,0.000f,false,false,L"逆のリズム",L"踏み切る場所と着地する場所を見よう。"},
+        {CloudMotion::Sine,2.600f,2.200f,0.000f,0.000f,false,false,L"速いリズム",L"遠くへ跳びたいときはShiftで加速。"},
+        {CloudMotion::Sine,2.600f,2.200f,0.500f,0.000f,false,false,L"速くずれるリズム",L"タイミングを見極めて跳ぼう。"},
+        {CloudMotion::Static,0.000f,0.000f,0.000f,0.000f,false,false,L"チェックポイント",L"速いリズムの区間に再挑戦できる。"},
+        {CloudMotion::Sine,2.400f,2.000f,0.000f,0.000f,false,false,L"一瞬のチャンス",L"雲がジャンプの進路に近づいたら跳ぼう。"},
+        {CloudMotion::Sine,2.200f,1.800f,0.500f,0.000f,false,false,L"タイミングを合わせよう",L"向きを保ち、二段ジャンプのタイミングを合わせよう。"},
+        {CloudMotion::Static,0.000f,0.000f,0.000f,0.000f,false,false,L"静かなひととき",L"少し休んで、次の区間を見てみよう。"},
+        {CloudMotion::Sine,2.200f,1.800f,0.000f,0.000f,false,false,L"リズムを試そう",L"着地マーカーが着地点の目安になる。"},
+        {CloudMotion::Static,0.000f,0.000f,0.000f,0.000f,false,false,L"チェックポイント",L"新しい動きの雲に備えよう。"},
+        {CloudMotion::Triangle,3.000f,3.000f,0.000f,0.000f,false,false,L"折り返す雲",L"雲は軌道の両端で向きを変える。"},
+        {CloudMotion::Triangle,3.000f,3.000f,0.500f,0.000f,false,false,L"ずれた折り返し",L"雲がこちらに戻ってくるのを待とう。"},
+        {CloudMotion::Triangle,2.600f,2.600f,0.250f,0.000f,false,false,L"素早い折り返し",L"雲が次に進む向きも考えて跳ぼう。"},
+        {CloudMotion::DoublePulse,2.400f,2.800f,0.000f,0.000f,false,false,L"二拍子",L"短く二度動くと、少し間が空く。"},
+        {CloudMotion::Static,0.000f,0.000f,0.000f,0.000f,false,false,L"チェックポイント",L"時間制限のある雲へ進む前に、しっかり着地。"},
+        {CloudMotion::Sine,2.400f,2.400f,0.000f,2.800f,false,false,L"動いて消える雲",L"リズムを読み、警告が終わる前に跳ぼう。"},
+        {CloudMotion::Sine,2.400f,2.200f,0.500f,2.800f,false,false,L"動いて消える雲",L"着地したら、すぐに助走をつけよう。"},
+        {CloudMotion::Sine,2.400f,2.200f,0.500f,2.800f,false,false,L"リズムをつなごう",L"二段ジャンプで空中の軌道を調整できる。"},
+        {CloudMotion::Sine,2.400f,2.200f,0.000f,0.000f,false,false,L"逆のリズム",L"次の雲は、離れた雲と逆のリズムで動く。"},
+        {CloudMotion::Static,0.000f,0.000f,0.000f,0.000f,false,false,L"チェックポイント",L"最終区間はもうすぐ。ここでひと休み。"},
+        {CloudMotion::Irregular,2.600f,2.500f,0.000f,0.000f,false,false,L"不規則なリズム",L"数えるより、雲の動きをよく見よう。"},
+        {CloudMotion::Irregular,2.400f,2.200f,0.250f,0.000f,false,false,L"変わる速さ",L"雲の動きが遅くなる瞬間を見よう。"},
+        {CloudMotion::Irregular,2.200f,2.000f,0.000f,0.000f,false,false,L"合図を見よう",L"ここで次の雲が現れるまで待てる。"},
+        {CloudMotion::Sine,2.400f,2.400f,0.000f,0.000f,true,false,L"見え隠れする雲",L"雲が明るいときだけ着地可能。赤い縁の雲には乗れない。"},
+        {CloudMotion::Static,0.000f,0.000f,0.000f,0.000f,false,false,L"最後のチェックポイント",L"最後の区間の前に、着地して復帰地点を記録。"},
+        {CloudMotion::Sine,2.200f,2.000f,0.000f,2.200f,false,false,L"急かす雲",L"消えるまでの時間が短い。警告を見逃さずに。"},
+        {CloudMotion::Sine,2.400f,2.200f,0.500f,0.000f,false,true,L"色づくリズム",L"縁の色はリズムで変化する。いつでも着地可能。"},
+        {CloudMotion::DoublePulse,2.400f,2.600f,0.000f,0.000f,false,false,L"二拍子のまとめ",L"動きが止まったら助走をつけよう。"},
+        {CloudMotion::Irregular,2.200f,2.400f,0.000f,2.800f,false,false,L"最後の試練",L"消えるまでの時間に気をつけて、ゴールへ。"},
+        {CloudMotion::Static,0.000f,0.000f,0.000f,0.000f,false,false,L"50段目のゴール",L"しっかり着地して旅を終えよう。"},
     }};
     constexpr bool isCheckpointStair(int stair) { return stair>1 && stair<STAIR_COUNT && stair%CHECKPOINT_INTERVAL==0; }
     constexpr const StepProfile& stepProfile(int stair) { return LEVEL_STEPS[stair<1?0:stair>STAIR_COUNT?STAIR_COUNT-1:stair-1]; }
@@ -523,6 +523,14 @@ namespace Config
     }
 
     // ===== Camera =====
+    namespace ButterflySound
+    {
+        constexpr std::array<const wchar_t*, 2> FILES{{
+            L"assets/sounds/butterfly/meadow-wind.wav", L"assets/sounds/butterfly/fairy-chimes.wav"}};
+        constexpr std::array<float, 2> VOLUMES{{110, 92}};
+        constexpr float FADE_SECONDS = 0.85f;
+    }
+
     constexpr float FULL_TURN = 6.2831853f;
     constexpr float CAMERA_DISTANCE = 14.0f;
     constexpr float CAMERA_LOOK_Y = 2.1f;
@@ -789,10 +797,12 @@ namespace Config
 
     // ===== Font và HUD =====
     constexpr const wchar_t* FONT_DIR = L"assets/fonts/";
-    constexpr const wchar_t* FONT_FACE = L"Be Vietnam Pro";
-    // Font hệ thống dự phòng, cả hai đều có dấu tiếng Việt.
-    constexpr const wchar_t* FONT_FALLBACK_1 = L"Segoe UI";
-    constexpr const wchar_t* FONT_FALLBACK_2 = L"Arial";
+    constexpr const wchar_t* GAME_LANGUAGE = L"ja-JP";
+    constexpr const wchar_t* FONT_FACE = L"Zen Maru Gothic";
+    constexpr const wchar_t* STUDIO_FONT_FACE = L"Be Vietnam Pro";
+    // Font Nhật đóng gói là lựa chọn chính; chỉ dự phòng bằng font hệ thống.
+    constexpr const wchar_t* FONT_FALLBACK_1 = L"Yu Gothic UI";
+    constexpr const wchar_t* FONT_FALLBACK_2 = L"Meiryo";
     constexpr int FONT_SIZE_HUD = 18;
     constexpr int FONT_SIZE_MSG = 28;
     constexpr int FONT_SIZE_MSG_SMALL = 16;

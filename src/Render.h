@@ -101,6 +101,7 @@ public:
     void drawWorldStatus(const wchar_t* message);
     void drawHud(int score, float altitude, int checkpointId=-1, int supportCloud=-1);
     void setEditor(SceneEditor* editor) { editor_=editor; }
+    void setGameJapanese(bool enabled) { gameJapanese_=enabled; }
     void setGameCameraPreview(bool enabled) { gameCameraPreview_=enabled; }
     void drawEditorPanel(const SceneEditor& editor);
     void drawStudio(const EditorApplication& app);
@@ -262,6 +263,7 @@ private:
     void loadFonts();
     void rebuildFonts();
     const wchar_t* fontFace_ = Config::FONT_FALLBACK_1;
+    bool gameJapanese_ = false;
     int createFont(const wchar_t* face, int size, int thick);
     void drawEnvironment(const Vec3& playerPos, const Camera& camera, double time);
     void drawSea(const Vec3& playerPos,double time);

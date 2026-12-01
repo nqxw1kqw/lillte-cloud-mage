@@ -1,0 +1,20 @@
+{
+  "passed": true,
+  "runtime_files": 68,
+  "zip_sha256": "4114798e41dcc404a2d88a6c3b5b85a51d1fd490b82f5f7dc0aec376225626b0",
+  "bytes": 19701395,
+  "manifest_verified": true,
+  "engine_apps_included": false,
+  "runs": [
+    {
+      "skip_intro": false,
+      "ready": true,
+      "exit_code": 0
+    },
+    {
+      "skip_intro": true,
+      "ready": true,
+      "exit_code": 0
+    }
+  ]
+}

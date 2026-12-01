@@ -1,46 +1,40 @@
-# 魔法使いの秘密 — Bí mật của phù thủy
+# 魔法使いの秘密
 
-Game C++17 + **DxLib 3.24f** cho Windows x64: chạy, lấy đà và nhảy đôi qua 50 bậc mây.
+4Crown StudioのWindows向け3Dジャンプゲーム。正式言語は日本語です。
 
-## Tải bản chơi
+## 遊び方
 
-Tải ZIP Windows x64 trong [GitHub Releases](https://github.com/nqxw1kqw/lillte-cloud-mage/releases/latest), giải nén toàn bộ rồi mở **MahoutsukaiNoHimitsu.exe**. Giữ thư mục `assets/` cạnh EXE. Người chơi không cần Visual Studio, Python hoặc cài DxLib.
+[最新版のZIP](https://github.com/nqxw1kqw/lillte-cloud-mage/releases/latest)をダウンロードし、すべて展開して **MahoutsukaiNoHimitsu.exe** を起動してください。`assets`フォルダーをEXEの隣に置いてください。フォントや開発ツールのインストールは不要です。
 
-Chọn **Bắt đầu hành trình** để xem logo 4Crown Studio, ảnh tên game **魔法使いの秘密**, rồi chơi từ bậc 1. Đây là **một hành trình liên tục trong cùng EXE**: miền bướm từ bậc 1 tới mốc 20, đại dương từ mốc 20 đến hết bậc 40.
+「旅をはじめる」を選ぶと、スタジオロゴとタイトルのあと、1段目から旅が始まります。全50段、5段ごとにチェックポイントがあります。
 
-Đứng ở bậc 19 chưa nhìn thấy đại dương. Trong cú nhảy từ 19 sang 20, cảnh nước, cá và âm thanh hiện dần, bướm mờ đi; khi vào bậc 20 thì hoàn tất chuyển miền. Không có menu hoặc bản chơi đại dương riêng.
+- 1〜19段：蝶の領域。そよ風と、かすかな魔法の音色が響きます。
+- 19段目に立っている間、海はまだ見えません。20段目へ跳ぶと、蝶と音が薄れ、海と水中の音が徐々に現れます。
+- 20〜40段：空に浮かぶ海。魚、エイ、泡と、プレイヤーの頭上を泳ぐ巨大なサメが登場します。
+- 41段目以降：雲の階段の最終区間へ。蝶の音は再生されません。
 
-Sau khi bắt đầu chơi, nhấn **F1** để mở/đóng bảng thử nghiệm. F1 không mở debug trong menu hay đoạn giới thiệu. Muốn kiểm tra nhanh các bậc, dùng F1 → Kiểm thử → Bậc đích → Đứng lên bậc đích.
+## 操作
 
-## Bản DxLib này có gì?
-
-- Đường chơi 50 bậc, checkpoint mỗi 5 bậc, mây trượt/ẩn hiện/tan và đảo nghỉ.
-- Miền bướm từ bậc 1–19; bậc **20 là mốc chuyển dần** sang đại dương. **Đại dương lơ lửng kéo dài tới hết bậc 40**, với cá hề, cá cardinal, cá đuối và cá mập dài **360 đơn vị**, gần 19 bề rộng mây. Cá mập chọn các điểm ngẫu nhiên phía trên người chơi và bơi mượt giữa các điểm đó; ngước camera lên để nhìn rõ.
-- Bọt khí, sương nước, tia trăng, ngày–đêm, ngân hà, shader mây, bóng nhân vật và hậu kỳ.
-- Nền nước và bọt khí được tổng hợp trên máy, không cần API hay credit. Âm tự dừng khi tạm dừng hoặc mất focus.
-- Viền checkpoint nằm trong cảnh 3D, nhận độ sâu và mờ theo sương.
-- Tên game chính thức, ảnh tên game và logo studio đã có trong luồng mở đầu.
-
-## Điều khiển
-
-| Phím | Tác dụng |
+| キー | 操作 |
 |---|---|
-| WASD / mũi tên | Di chuyển theo camera |
-| Shift | Chạy nhanh để lấy đà |
-| Space / chuột trái | Nhảy; thả rồi bấm thêm một lần để nhảy đôi |
-| Chuột | Xoay camera |
-| Q / E | Xoay nhân vật |
-| R | Chơi lại từ đầu |
-| Esc | Tạm dừng / xác nhận thoát |
-| F11 | Cửa sổ / toàn màn hình |
-| F1 | Bảng thử nghiệm và hiển thị |
+| WASD / 矢印 | カメラに合わせて移動 |
+| Shift | 加速・助走 |
+| Space / 左クリック | ジャンプ。離してもう一度押すと二段ジャンプ |
+| マウス | カメラを回す |
+| Q / E | キャラクターを回す |
+| R | 最初からやり直す |
+| Esc | 終了確認 |
+| F11 | ウィンドウ・全画面の切り替え |
+| F1 | ゲーム開始後にデバッグメニューを開く |
 
-Rơi xuống biển sẽ thua; sau thời gian chờ, bấm nhảy để về checkpoint. Checkpoint chưa lưu qua lần đóng game.
+海へ落ちたら、少し待ってSpaceまたは左クリックでチェックポイントから再開できます。チェックポイントはゲーム終了後には保存されません。F1はタイトル画面や紹介中には開きません。F1 → テスト → 移動先の段数 → 指定した段へ移動、で各段を確認できます。
 
-## Biên dịch mã nguồn
+日本語フォント **Zen Maru Gothic** を同梱しています。音はPC上で合成しており、API接続や利用料金は不要です。フォーカスを失ったとき、デバッグ中、一時停止中、ゲームオーバー時には環境音が止まります。
 
-Cần Windows, Visual Studio 2022 với C++ v143, Windows SDK và **DxLib 3.24f** tại `C:\DxLib` hoặc biến `DXLIB_DIR`. Chạy `Build-DxLib.ps1`, hoặc mở `MahoutsukaiNoHimitsu.sln` rồi chọn Debug/Release x64. Solution chỉ có dự án game. Xem [hướng dẫn build](docs/build.md).
+## ソースからビルド
 
-Repo phát hành này không chứa ứng dụng Crow Engine, Godot, Studio hoặc mã nguồn engine riêng. Các lớp đọc cảnh, vật liệu và va chạm mà game đang sử dụng được giữ để mã nguồn biên dịch độc lập; công cụ chỉnh cảnh F4 sẵn có trong game vẫn thuộc runtime hiện tại.
+Windows、Visual Studio 2022（C++ v143とWindows SDK）、**DxLib 3.24f** が必要です。DxLibを `C:\DxLib` に置くか、`DXLIB_DIR` を設定してください。`Build-DxLib.ps1 -Configuration Release` を実行するか、`MahoutsukaiNoHimitsu.sln` を開いてx64のDebug/Releaseをビルドします。詳細は [ビルド手順](docs/build.md) を参照してください。
 
-Xem [ghi công và giấy phép](CREDITS.md), [kiểm chứng](docs/validation.md). ZIP chơi chỉ có game và tài nguyên runtime.
+この配布にはゲームだけを含みます。Crow Engine、Studio、Godotのアプリは含みません。ゲームが使用するシーン・マテリアル・物理関連の実装と、従来のF4シーン編集機能は含みます。
+
+ライセンスとクレジットは [CREDITS.md](CREDITS.md)、検証結果は [docs/validation.md](docs/validation.md) にあります。

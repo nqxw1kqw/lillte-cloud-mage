@@ -6,11 +6,12 @@
 
 bool Game::Init()
 {
+    gameText_.setJapanese(true);
     scenePhysics_.bind(editor_,clouds_);
     if(hasProject_)
     {
         editor_.setAssetRoot(project_.root());
-        if(!editor_.load(project_.sceneFile())) {startupError_=L"Không nạp được cảnh của dự án đã chọn.";return false;}
+        if(!editor_.load(project_.sceneFile())) {startupError_=L"選択したプロジェクトのシーンを読み込めませんでした。";return false;}
         developer_.setPreviewHour(project_.hour);
     }
     else editor_.load();
@@ -18,12 +19,17 @@ bool Game::Init()
     if(!world_.validate(editor_)) {startupError_=world_.error();return false;}
     if(editor_.worldScene())world_.capture(editor_);
     render_.setEditor(&editor_);
+    render_.setGameJapanese(true);
     initError_ = render_.init(clouds_, true,editor_.worldScene());
     if (initError_ != ::Render::InitError::None)
     {
         return false;
     }
-    if (!editor_.worldScene()) oceanAudio_.load();
+    if (!editor_.worldScene())
+    {
+        oceanAudio_.load();
+        butterflyAudio_.load();
+    }
     wchar_t skip[2]{};
     if (hasProject_ || (GetEnvironmentVariableW(L"CLOUD_DXLIB_SKIP_INTRO", skip, 2) == 1 && skip[0] == L'1'))
     {
@@ -44,6 +50,7 @@ bool Game::Init()
 void Game::Reset()
 {
     oceanAudio_.reset();
+    butterflyAudio_.reset();
     environment_.resetJourney(-1);
     world_.stop();
     if(editor_.worldScene())
@@ -245,6 +252,7 @@ void Game::Update(float dt)
         (opening_.stage == ::Render::OpeningStage::Done || opening_.stage == ::Render::OpeningStage::VeilIn);
     const auto region = active ? EnvironmentRegion::sample(clouds_, player_.position(), player_.seaLevel(),environment_.journeyAmount()) : EnvironmentRegion::State{};
     oceanAudio_.update(dt, region, active);
+    butterflyAudio_.update(dt, environment_.journeyAmount(), player_.supportingCloud(), active);
 }
 
 void Game::updateGameplay(float dt)
@@ -500,7 +508,7 @@ void Game::Render()
     if(editor_.worldScene() && worldInitialized_)
     {
         render_.beginFrame(camera_);render_.drawSceneWorld(clouds_,camera_,false);
-        render_.drawWorldStatus(startupError_[0]?startupError_:L"Cảnh đang chạy · R: chạy lại · Esc: đóng");return;
+        render_.drawWorldStatus(startupError_[0]?startupError():L"実行中 · R：再実行 · Esc：終了");return;
     }
     using Stage = ::Render::OpeningStage;
     if (opening_.stage != Stage::Done && opening_.stage != Stage::VeilIn)

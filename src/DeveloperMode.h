@@ -49,7 +49,7 @@ private:
     bool fullscreen_=false;
     int tab_=0, dragging_=-1;
     int focus_=0,hover_=-1;
-    const wchar_t* feedback_=L"Chọn một mục để điều chỉnh";
+    const wchar_t* feedback_=L"項目を選んで調整してください";
     double previewOffset_=0;
     mutable wchar_t regionText_[64]{};
 };

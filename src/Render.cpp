@@ -1,5 +1,6 @@
 ﻿#include "Render.h"
 #include "OceanRender.h"
+#include "StudioText.h"
 
 #include <algorithm>
 #include <cmath>
@@ -364,11 +365,11 @@ float Render::loadingProgress() const
 
 const wchar_t* Render::loadingLabel() const
 {
-    if (ready()) return L"Bầu trời đã sẵn sàng";
-    if (loadingStep_ <= 1) return L"Đang tải mô hình…";
-    if (loadingStep_ <= 12) return L"Đang dựng các tầng mây…";
-    if (loadingStep_ <= 15) return L"Đang chuẩn bị bướm và mặt mây…";
-    return L"Đang hoàn thiện ánh sáng và cảnh vật…";
+    if (ready()) return L"空の準備ができました";
+    if (loadingStep_ <= 1) return L"モデルを読み込み中…";
+    if (loadingStep_ <= 12) return L"雲の階段を作成中…";
+    if (loadingStep_ <= 15) return L"蝶と雲を準備中…";
+    return L"光と風景を仕上げています…";
 }
 
 int Render::sceneWidth() const { return frameEffects_ && frameEffects_->width()>0 ? frameEffects_->width() : renderWidth_; }
@@ -660,20 +661,22 @@ void Render::loadFonts()
     }
 
     const wchar_t* face = nullptr;
-    if (privateFontCount_ > 0 && CheckFontName(Config::FONT_FACE) == TRUE)
+    const wchar_t* preferred = gameJapanese_ ? Config::FONT_FACE : Config::STUDIO_FONT_FACE;
+    if (privateFontCount_ > 0 && CheckFontName(preferred) == TRUE)
     {
-        face = Config::FONT_FACE;
+        face = preferred;
     }
     else
     {
-        ErrorLogAdd(L"Cảnh báo: không tìm thấy font tiếng Việt trong assets/fonts, dùng font hệ thống.\n");
-        if (CheckFontName(Config::FONT_FALLBACK_1) == TRUE)
+        ErrorLogAdd(L"Cảnh báo: không tìm thấy font đóng gói trong assets/fonts, dùng font hệ thống.\n");
+        const wchar_t* fallback = gameJapanese_ ? Config::FONT_FALLBACK_1 : L"Segoe UI";
+        if (CheckFontName(fallback) == TRUE)
         {
-            face = Config::FONT_FALLBACK_1;
+            face = fallback;
         }
         else
         {
-            face = Config::FONT_FALLBACK_2;
+            face = gameJapanese_ ? Config::FONT_FALLBACK_2 : L"Arial";
         }
     }
 
@@ -695,7 +698,8 @@ void Render::rebuildFonts()
     fontMsg_ = createFont(fontFace_, Config::FONT_SIZE_MSG, 5);
     fontMsgSmall_ = createFont(fontFace_, Config::FONT_SIZE_MSG_SMALL, 3);
     fontCaption_ = createFont(fontFace_, Config::Ui::CAPTION_SIZE, 3);
-    const wchar_t* japanese=CheckFontName(Config::Studio::JAPANESE_FONT)==TRUE?Config::Studio::JAPANESE_FONT:Config::Studio::JAPANESE_FONT_FALLBACK;
+    const wchar_t* japanese=CheckFontName(Config::FONT_FACE)==TRUE?Config::FONT_FACE:
+        CheckFontName(Config::Studio::JAPANESE_FONT)==TRUE?Config::Studio::JAPANESE_FONT:Config::Studio::JAPANESE_FONT_FALLBACK;
     fontJapaneseCaption_=createFont(japanese,Config::Ui::CAPTION_SIZE,3);
     fontJapaneseHud_=createFont(japanese,Config::FONT_SIZE_HUD,4);
     fontJapaneseTitle_=createFont(japanese,Config::Opening::GAME_TITLE_FONT_SIZE,4);
@@ -1093,11 +1097,13 @@ void Render::editorRay(int x,int y,const Camera& camera,Vec3& origin,Vec3& direc
 void Render::drawEditorPanel(const SceneEditor& editor)
 {
     using namespace Config;
+    StudioText language;
+    language.setJapanese(true);
     uiPanel(0,0,WINDOW_W,Editor::TOP);
     uiPanel(0,Editor::TOP,Editor::LEFT_W,Editor::BOTTOM-Editor::TOP);
     uiPanel(Editor::RIGHT_X,Editor::TOP,WINDOW_W-Editor::RIGHT_X,Editor::BOTTOM-Editor::TOP);
     uiPanel(0,Editor::BOTTOM,WINDOW_W,WINDOW_H-Editor::BOTTOM);
-    uiText(20,24,L"DỰNG CẢNH 3D",fontHud_,Ui::GOLD);
+    uiText(20,24,L"3Dシーン編集",fontHud_,Ui::GOLD);
     auto button=[&](int x,int y,int width,const wchar_t* label,bool active=false) {
         check(uiRoundRect(x,y,x+width,y+44,8,8,hexColor(active?Ui::HOVER:Ui::SURFACE),TRUE),L"Nút editor");
         if(std::wcscmp(label,L"+")==0 || std::wcscmp(label,L"-")==0)
@@ -1107,44 +1113,44 @@ void Render::drawEditorPanel(const SceneEditor& editor)
         }
         else uiText(x+10,y+12,label,fontCaption_,active?Ui::GOLD:Ui::TEXT,width-16);
     };
-    button(260,20,94,L"Lưu · F5");button(362,20,94,L"Nạp · F7");
-    button(464,20,94,L"Hoàn tác");button(566,20,94,L"Làm lại");button(668,20,94,L"Tìm · F");
-    button(1110,20,154,L"Chơi tiếp · F4");
-    uiText(780,34,editor.dirty()?L"Có sửa chưa lưu":L"Chưa có sửa mới",fontCaption_,editor.dirty()?Ui::WARNING:Ui::SUCCESS,300);
-    wchar_t line[128];swprintf_s(line,L"VẬT THỂ · %d/%d",editor.count(),Editor::MAX_OBJECTS);
+    button(260,20,94,L"保存 · F5");button(362,20,94,L"読込 · F7");
+    button(464,20,94,L"元に戻す");button(566,20,94,L"やり直す");button(668,20,94,L"注視 · F");
+    button(1110,20,154,L"再開 · F4");
+    uiText(780,34,editor.dirty()?L"未保存の変更あり":L"変更なし",fontCaption_,editor.dirty()?Ui::WARNING:Ui::SUCCESS,300);
+    wchar_t line[128];swprintf_s(line,L"オブジェクト · %d/%d",editor.count(),Editor::MAX_OBJECTS);
     uiText(16,96,line,fontCaption_,Ui::MUTED);
     for(int row=0;row<Editor::LIST_ROWS && editor.firstRow()+row<editor.count();++row)
     {
         const int index=editor.firstRow()+row,y=Editor::LIST_Y+row*Editor::ROW_H;
         const auto& o=editor.at(index);
         if(index==editor.selected())check(uiRoundRect(12,y,228,y+30,6,6,hexColor(Ui::HOVER),TRUE),L"Dòng chọn editor");
-        swprintf_s(line,L"%02d  %s%s",index+1,editor.typeName(o.type),o.visible?L"":L" (ẩn)");
+        swprintf_s(line,L"%02d  %s%s",index+1,language.get(editor.typeName(o.type)),o.visible?L"":L"（非表示）");
         uiText(20,y+7,line,fontCaption_,index==editor.selected()?Ui::GOLD:Ui::TEXT,200);
     }
-    button(16,554,100,L"+ Cây");button(124,554,100,L"+ Đèn");
-    button(16,600,100,L"+ Pha lê");button(124,600,100,L"+ Mây");
-    uiText(1016,96,L"THUỘC TÍNH",fontCaption_,Ui::GOLD);
+    button(16,554,100,L"+ 木");button(124,554,100,L"+ ライト");
+    button(16,600,100,L"+ 結晶");button(124,600,100,L"+ 雲");
+    uiText(1016,96,L"プロパティ",fontCaption_,Ui::GOLD);
     if(editor.selected()>=0)
     {
         const auto& o=editor.at(editor.selected());
-        const wchar_t* labels[]={L"Lệch X",L"Lệch Y",L"Lệch Z",L"Xoay Y",L"Tỉ lệ",L"Neo bậc",L"Hiển thị"};
+        const wchar_t* labels[]={L"位置 X",L"位置 Y",L"位置 Z",L"回転 Y",L"スケール",L"基準の段",L"表示"};
         const float values[]={o.offset.x,o.offset.y,o.offset.z,o.yaw,o.scale,static_cast<float>(o.anchor+1),o.visible?1.0f:0.0f};
         for(int field=0;field<7;++field)
         {
             const int y=Editor::FIELD_Y+field*Editor::FIELD_H;
             if(field==editor.field())check(uiRoundRect(1008,y,1272,y+44,6,6,hexColor(Ui::HOVER),TRUE),L"Thuộc tính chọn editor");
             uiText(1016,y+3,labels[field],fontCaption_,Ui::MUTED);
-            if(field==6)swprintf_s(line,L"%s",o.visible?L"Có":L"Ẩn");
+            if(field==6)swprintf_s(line,L"%s",o.visible?L"表示":L"非表示");
             else swprintf_s(line,field==5?L"%.0f":L"%.1f",static_cast<double>(values[field]));
             uiText(1016,y+23,line,fontCaption_,Ui::TEXT,148);
             button(1170,y,40,L"-");button(1220,y,40,L"+");
         }
-        button(1016,516,248,o.type==SceneEditor::Type::Island?L"Ẩn đảo nền · Delete":L"Xóa vật thể · Delete");
-        uiText(1016,580,L"Chỉnh collider/đèn trong Crow Engine.",fontCaption_,Ui::MUTED,248);
-        uiText(1016,606,L"F4 dùng chung dữ liệu cảnh đã lưu.",fontCaption_,Ui::MUTED,248);
+        button(1016,516,248,o.type==SceneEditor::Type::Island?L"島を非表示 · Delete":L"削除 · Delete");
+        uiText(1016,580,L"当たり判定・照明はCrow Engineで編集。",fontCaption_,Ui::MUTED,248);
+        uiText(1016,606,L"F4は保存済みシーンを共有します。",fontCaption_,Ui::MUTED,248);
     }
-    uiText(20,660,editor.feedback(),fontCaption_,Ui::GOLD,1240);
-    uiText(20,690,L"Kéo trái: X/Z · Shift: lưới · Chuột phải: xoay · WASD: xem cảnh · Tab: mục · Trái/phải: chỉnh · Lên/xuống: chọn · Ctrl+Z/Y: hoàn tác/làm lại",fontCaption_,Ui::TEXT,1240);
+    uiText(20,660,language.get(editor.feedback()),fontCaption_,Ui::GOLD,1240);
+    uiText(20,690,L"左ドラッグ：X/Z移動 · Shift：グリッド · 右ドラッグ：回転 · WASD：移動 · Tab：項目 · 矢印：選択・調整 · Ctrl+Z/Y：元に戻す・やり直す",fontCaption_,Ui::TEXT,1240);
 }
 
 void Render::initEnvironmentScene()
@@ -1569,7 +1575,7 @@ void Render::drawJumpGuide(const Player& player,const LandingMarker& marker)
 {
     const int x=Config::Ui::SAFE,y=Config::WINDOW_H-112;
     uiPanel(x,y,620,88);
-    uiText(x+20,y+12,player.grounded()?L"LẤY ĐÀ":L"TRÊN KHÔNG",fontCaption_,Config::Ui::GOLD);
+    uiText(x+20,y+12,player.grounded()?L"助走":L"空中",fontCaption_,Config::Ui::GOLD);
     wchar_t value[32];
     if(player.grounded()) swprintf_s(value,L"%d%%",static_cast<int>(player.jumpCharge()*100));
     else swprintf_s(value,player.canDoubleJump()?L"1 / 2":L"2 / 2");
@@ -1578,12 +1584,12 @@ void Render::drawJumpGuide(const Player& player,const LandingMarker& marker)
     check(uiBox(x+20,y+42,x+256,y+46,hexColor(Config::Ui::BORDER),TRUE),L"Rãnh đà nhảy");
     check(uiBox(x+20,y+42,x+20+static_cast<int>(236*fraction),y+46,hexColor(Config::Ui::GOLD),TRUE),L"Đà nhảy hiện tại");
     const bool next=marker.visible && marker.cloudId>=0 && player.supportingCloud()>=0 && marker.cloudId>player.supportingCloud();
-    const wchar_t* hint=player.grounded()?(next?L"Đã hướng tới mây kế tiếp":L"Chạy đến gần mép mây"):
-        player.canDoubleJump()?L"Nhảy lần hai gần đỉnh cú bật":L"Dùng WASD để căn điểm đáp";
+    const wchar_t* hint=player.grounded()?(next?L"次の雲へ向いています":L"雲の端まで走ろう"):
+        player.canDoubleJump()?L"ジャンプの頂点付近でもう一度":L"WASDで着地点を調整";
     uiText(x+20,y+57,hint,fontCaption_,Config::Ui::MUTED,270);
     uiKey(x+312,y+12,60,L"Space");
-    uiText(x+384,y+16,!player.grounded()&&player.canDoubleJump()?L"Nhảy lần hai":L"Bật nhảy",fontMsgSmall_);
-    uiKey(x+312,y+48,60,L"Shift");uiText(x+384,y+53,L"Tăng tốc khi chạy",fontCaption_,Config::Ui::MUTED);
+    uiText(x+384,y+16,!player.grounded()&&player.canDoubleJump()?L"二段ジャンプ":L"ジャンプ",fontMsgSmall_);
+    uiKey(x+312,y+48,60,L"Shift");uiText(x+384,y+53,L"走る速度を上げる",fontCaption_,Config::Ui::MUTED);
 }
 
 void Render::drawLandingMarker(const LandingMarker& marker)
@@ -2382,10 +2388,10 @@ void Render::drawJourneyGuide(const Player& player,const CloudField& clouds,int 
     {
         const auto base=clouds.cloudPosition(Config::REST_ISLAND_ID),p=player.position();
         const bool nearNote=std::hypot(p.x-base.x-Config::REST_BENCH_X,p.z-base.z-Config::REST_BENCH_Z)<Config::REST_NOTE_RADIUS;
-        uiPanel(x,y,486,110);uiText(x+20,y+12,nearNote?L"Trang nhật ký bỏ lại":L"Đảo nghỉ · bậc 10",fontHud_,Config::Ui::GOLD);
-        uiText(x+20,y+44,nearNote?L"Có người từng đi tìm thuốc bay.":checkpointId>=0?
-            L"Đã ghi lại điểm nghỉ. Rơi sẽ trở về đây.":L"Đứng vững trên đảo để ghi lại điểm nghỉ.",fontMsgSmall_,Config::Ui::TEXT,446);
-        uiText(x+20,y+75,nearNote?L"Dấu vết tiếp theo ở phía trên khu vườn.":L"WASD: đi dạo  ·  Ghế gỗ có một trang ghi chép.",fontCaption_,Config::Ui::MUTED,446);
+        uiPanel(x,y,486,110);uiText(x+20,y+12,nearNote?L"残された手記":L"憩いの島 · 10段目",fontHud_,Config::Ui::GOLD);
+        uiText(x+20,y+44,nearNote?L"誰かが空飛ぶ薬を探していた。":checkpointId>=0?
+            L"復帰地点を記録。落ちたらここに戻れます。":L"島にしっかり立つと復帰地点を記録します。",fontMsgSmall_,Config::Ui::TEXT,446);
+        uiText(x+20,y+75,nearNote?L"次の手がかりは、庭園の上に。":L"WASD：散策 · 木のベンチに手記があります。",fontCaption_,Config::Ui::MUTED,446);
     }
     else
     {
@@ -2396,14 +2402,14 @@ void Render::drawJourneyGuide(const Player& player,const CloudField& clouds,int 
         wchar_t line[100];
         if(current>=0 && player.grounded() && Config::stepProfile(current+1).collapseSeconds>0)
         {
-            swprintf_s(line,L"Mây sắp tan: %.1f giây  ·  Hãy rời bệ!",clouds.at(current).timeRemaining(clouds.time()));
+            swprintf_s(line,L"雲が消えるまで %.1f秒 · 次の足場へ！",clouds.at(current).timeRemaining(clouds.time()));
             uiText(x+20,y+44,line,fontMsgSmall_,Config::Ui::WARNING,446);
         }
         else if(profile.fades && !clouds.at(target).solidAt(clouds.time()))
-            uiText(x+20,y+44,L"Đang mờ: viền đỏ chưa có mặt đáp.",fontMsgSmall_,Config::Ui::WARNING,446);
+            uiText(x+20,y+44,L"赤い縁の雲には、まだ着地できません。",fontMsgSmall_,Config::Ui::WARNING,446);
         else uiText(x+20,y+44,profile.hint,fontMsgSmall_,Config::Ui::TEXT,446);
-        if(checkpointId>=0) swprintf_s(line,L"Điểm nghỉ: bậc %d  ·  R: lượt mới",checkpointId+1);
-        else swprintf_s(line,L"Đáp vững mỗi 5 bậc để lưu điểm nghỉ.");
+        if(checkpointId>=0) swprintf_s(line,L"復帰地点：%d段目 · R：最初から",checkpointId+1);
+        else swprintf_s(line,L"5段ごとに着地して復帰地点を記録。");
         uiText(x+20,y+75,line,fontCaption_,Config::Ui::MUTED,446);
     }
 }
@@ -3086,13 +3092,13 @@ void Render::drawDeveloperPanel(const DeveloperMode& mode,const Player& player,c
 {
     const int x=Config::DEV_PANEL_X,y=Config::DEV_PANEL_Y,w=Config::DEV_PANEL_W;
     uiPanel(x,y,w,Config::WINDOW_H-2*y,Config::Ui::PANEL);
-    uiText(x+24,y+16,L"Bảng phát triển",fontMsg_);
-    uiText(x+24,y+47,L"Không gian thử nghiệm của game",fontCaption_,Config::Ui::MUTED);
+    uiText(x+24,y+16,L"デバッグメニュー",fontMsg_);
+    uiText(x+24,y+47,L"ゲームのテストと調整",fontCaption_,Config::Ui::MUTED);
     const int closeX=x+w-56;
     check(uiRoundRect(closeX,y+12,closeX+40,y+48,8,8,hexColor(Config::Ui::SURFACE),TRUE),L"Nút đóng bảng");
     check(uiLine(closeX+15,y+24,closeX+25,y+34,hexColor(Config::Ui::TEXT)),L"Đóng bảng nét một");
     check(uiLine(closeX+25,y+24,closeX+15,y+34,hexColor(Config::Ui::TEXT)),L"Đóng bảng nét hai");
-    const wchar_t* tabs[]={L"Môi trường",L"Sự kiện",L"Kiểm thử",L"Hiển thị"};
+    const wchar_t* tabs[]={L"環境",L"イベント",L"テスト",L"表示"};
     for(int i=0;i<Config::DEV_TAB_COUNT;++i)
     {
         const int left=x+i*(w/Config::DEV_TAB_COUNT),top=Config::DEV_TAB_Y;
@@ -3120,7 +3126,7 @@ void Render::drawDeveloperPanel(const DeveloperMode& mode,const Player& player,c
         if(row.kind==DeveloperMode::Kind::Toggle)
         {
             const bool on=value>0;const int left=x+w-84;
-            uiText(left-56,top+7,on?L"Bật":L"Tắt",fontMsgSmall_,on?Config::Ui::SUCCESS:Config::Ui::MUTED);
+            uiText(left-56,top+7,on?L"オン":L"オフ",fontMsgSmall_,on?Config::Ui::SUCCESS:Config::Ui::MUTED);
             check(uiRoundRect(left,top+8,left+44,top+29,10,10,hexColor(on?Config::Ui::GOLD:Config::Ui::BORDER),TRUE),L"Công tắc thiết lập");
             check(uiCircle(left+(on?33:11),top+18,7,hexColor(Config::Ui::PANEL),TRUE),L"Núm công tắc");
         }
@@ -3145,17 +3151,17 @@ void Render::drawDeveloperPanel(const DeveloperMode& mode,const Player& player,c
     if (mode.tab()==3)
     {
         wchar_t display[160];
-        swprintf_s(display,L"Cảnh 3D: %d×%d  ·  Giao diện: %d×%d",sceneWidth(),sceneHeight(),renderWidth_,renderHeight_);
+        swprintf_s(display,L"3D：%d×%d · UI：%d×%d",sceneWidth(),sceneHeight(),renderWidth_,renderHeight_);
         uiText(x+30,326,display,fontMsgSmall_,Config::Ui::GOLD,w-60);
-        uiText(x+30,360,postProcessActive()?(hdrActive()?L"Hậu kỳ đang bật · Bộ đệm màu 16-bit thực":L"Hậu kỳ đang bật · Bộ đệm màu dự phòng"):L"Đang dùng màu cảnh gốc",fontCaption_,Config::Ui::MUTED,w-60);
-        uiText(x+30,390,halfSkyActive()?L"Nền trời nửa cỡ · Chi tiết sao giữ nét":L"Nền trời ở cỡ cảnh 3D",fontCaption_,Config::Ui::MUTED,w-60);
-        uiText(x+30,420,gpuGalaxyActive()?L"Hạt ngân hà tính chuyển động trên GPU":L"Hạt ngân hà dùng đường CPU dự phòng",fontCaption_,Config::Ui::MUTED,w-60);
+        uiText(x+30,360,postProcessActive()?(hdrActive()?L"後処理：オン · 16ビットカラー":L"後処理：オン · 代替カラーバッファー"):L"元のシーンカラーを使用中",fontCaption_,Config::Ui::MUTED,w-60);
+        uiText(x+30,390,halfSkyActive()?L"空は半分の解像度 · 星は鮮明に表示":L"空は3Dシーンと同じ解像度",fontCaption_,Config::Ui::MUTED,w-60);
+        uiText(x+30,420,gpuGalaxyActive()?L"天の川の粒子をGPUで計算":L"天の川の粒子をCPUで計算",fontCaption_,Config::Ui::MUTED,w-60);
     }
     check(uiLine(x+24,614,x+w-24,614,hexColor(Config::Ui::BORDER)),L"Ngăn phần trợ giúp");
     uiText(x+24,624,mode.description(),fontCaption_,Config::Ui::MUTED,w-48);
-    uiText(x+24,646,L"Tab: mục  ·  Mũi tên: chọn/chỉnh  ·  Enter: dùng",fontCaption_,Config::Ui::TEXT,w-48);
-    const auto position=player.position();const wchar_t* states[]={L"Chờ",L"Đang chơi",L"Thua",L"Thắng"};
-    wchar_t stats[128];swprintf_s(stats,L"%s  ·  Bậc %d  ·  Cao %.1f m  ·  %.1f s",states[std::clamp(state,0,3)],player.supportingCloud()+1,static_cast<double>(position.y),clouds.time());
+    uiText(x+24,646,L"Tab：タブ · 矢印：選択・調整 · Enter：実行",fontCaption_,Config::Ui::TEXT,w-48);
+    const auto position=player.position();const wchar_t* states[]={L"待機",L"プレイ中",L"ゲームオーバー",L"クリア"};
+    wchar_t stats[128];swprintf_s(stats,L"%s · %d段目 · 高さ %.1f m · %.1f秒",states[std::clamp(state,0,3)],player.supportingCloud()+1,static_cast<double>(position.y),clouds.time());
     uiText(x+24,674,stats,fontCaption_,Config::Ui::GOLD,w-48);
 }
 
@@ -3340,7 +3346,7 @@ void Render::drawOpening(const OpeningView& view)
             check(uiRoundRect(bx, by, bx + bw, by + bh, 6, 6, hexColor(hovered ? 0x51405a : 0x383044), TRUE), L"Nền nút bắt đầu");
             check(uiRoundRect(bx, by, bx + bw, by + bh, 6, 6, hexColor(hovered ? 0xe7c98b : 0xaa8a59), FALSE), L"Viền nút bắt đầu");
             if (focused) check(uiRoundRect(bx - 3, by - 3, bx + bw + 3, by + bh + 3, 8, 8, hexColor(0xfff0bd), FALSE), L"Focus nút bắt đầu");
-            const wchar_t* label = L"Bắt đầu hành trình";
+            const wchar_t* label = L"旅をはじめる";
             const int lw = GetDrawStringWidthToHandle(label, static_cast<int>(std::wcslen(label)), fontHud_);
             uiText(bx + std::max(0, (bw - static_cast<int>(lw / uiScale_)) / 2), by + 16, label, fontHud_, 0xf7ead3);
         }
@@ -3354,7 +3360,7 @@ void Render::drawOpening(const OpeningView& view)
             }
             check(uiRoundRect(bx, by, bx + bw, by + bh, 6, 6, hexColor(hovered ? 0x8d96b0 : 0x4b536b), FALSE), L"Viền nút thoát");
             if (focused) check(uiRoundRect(bx - 3, by - 3, bx + bw + 3, by + bh + 3, 8, 8, hexColor(0xfff0bd), FALSE), L"Focus nút thoát");
-            const wchar_t* label = L"Thoát game";
+            const wchar_t* label = L"ゲームを終了";
             const int lw = GetDrawStringWidthToHandle(label, static_cast<int>(std::wcslen(label)), fontMsgSmall_);
             uiText(bx + std::max(0, (bw - static_cast<int>(lw / uiScale_)) / 2), by + 10, label, fontMsgSmall_, hovered ? 0xe7ecf7 : 0xb6bfd5);
         }
@@ -3370,7 +3376,7 @@ void Render::drawOpening(const OpeningView& view)
                 check(uiLine(bx + 7, by + 17, bx + 11, by + 22, hexColor(0x1b1526)), L"Dấu chọn nét một");
                 check(uiLine(bx + 11, by + 22, bx + 18, by + 12, hexColor(0x1b1526)), L"Dấu chọn nét hai");
             }
-            uiText(bx + 32, by + 8, L"Giảm chuyển động", fontCaption_, hovered ? 0xf2eee8 : 0xcbd3e6);
+            uiText(bx + 32, by + 8, L"動きを控えめにする", fontCaption_, hovered ? 0xf2eee8 : 0xcbd3e6);
         }
     }
     else if(view.stage==OpeningStage::Logo)
@@ -3414,7 +3420,7 @@ void Render::drawGameplayCard(const Player& player, const CloudField& clouds, co
 {
     const int x = Config::Ui::SAFE, y = Config::WINDOW_H - 172, w = 724, h = 148;
     uiPanel(x, y, w, h);
-    uiText(x + 20, y + 12, L"LẤY ĐÀ · Shift tăng tốc · Space nhảy đôi", fontMsgSmall_, Config::Ui::GOLD);
+    uiText(x + 20, y + 12, L"助走 · Shift：加速 · Space：二段ジャンプ", fontMsgSmall_, Config::Ui::GOLD);
     wchar_t chargeText[32];
     if (player.grounded()) swprintf_s(chargeText, L"%d%%", static_cast<int>(player.jumpCharge() * 100));
     else swprintf_s(chargeText, player.canDoubleJump() ? L"1 / 2" : L"2 / 2");
@@ -3427,8 +3433,8 @@ void Render::drawGameplayCard(const Player& player, const CloudField& clouds, co
 
     const bool nextAimed = marker.visible && marker.cloudId>=0 && player.supportingCloud()>=0 && marker.cloudId > player.supportingCloud();
     const wchar_t* jumpLine = player.grounded() ?
-        (nextAimed ? L"Space: bật nhảy  ·  Đã hướng tới mây kế tiếp" : L"Space: bật nhảy  ·  Chạy đến gần mép mây để tích đà") :
-        (player.canDoubleJump() ? L"Space lần hai: còn một lần nhảy trên không" : L"Đã dùng nhảy đôi  ·  Dùng WASD để căn điểm đáp");
+        (nextAimed ? L"Space：ジャンプ · 次の雲へ向いています" : L"Space：ジャンプ · 雲の端まで助走をつけよう") :
+        (player.canDoubleJump() ? L"Spaceをもう一度：空中でもう一度ジャンプ可能" : L"二段ジャンプ使用済み · WASDで着地点を調整");
     uiText(x + 20, y + 52, jumpLine, fontCaption_, Config::Ui::MUTED, w - 40);
 
     const double sampleTime = clouds.renderTime();
@@ -3439,7 +3445,7 @@ void Render::drawGameplayCard(const Player& player, const CloudField& clouds, co
     int guideColor = Config::Ui::TEXT;
     if(current<-1)
     {
-        swprintf_s(guideLine,player.grounded()?L"Đang đứng trên bệ va chạm · Space để nhảy · Điểm mây được giữ nguyên":L"Đang bay từ bệ va chạm · Dùng WASD để căn điểm đáp");
+        swprintf_s(guideLine,player.grounded()?L"足場の上 · Space：ジャンプ · 雲の進行度は維持されます":L"足場からジャンプ中 · WASDで着地点を調整");
     }
     else if (current == Config::REST_ISLAND_ID && player.grounded())
     {
@@ -3448,22 +3454,22 @@ void Render::drawGameplayCard(const Player& player, const CloudField& clouds, co
         const bool nearNote = std::hypot(p.x - base.x - Config::REST_BENCH_X, p.z - base.z - Config::REST_BENCH_Z) < Config::REST_NOTE_RADIUS;
         if (nearNote)
         {
-            swprintf_s(guideLine, L"Trang nhật ký bỏ lại · Có người từng đi tìm thuốc bay. Dấu vết tiếp theo ở phía trên khu vườn.");
+            swprintf_s(guideLine, L"残された手記 · 誰かが空飛ぶ薬を探していた。次の手がかりは庭園の上に。");
             guideColor = Config::Ui::GOLD;
         }
         else
         {
-            swprintf_s(guideLine, L"Đảo nghỉ · Có người từng đi tìm thuốc bay. Ghế gỗ bên trái có một trang ghi chép.");
+            swprintf_s(guideLine, L"憩いの島 · 誰かが空飛ぶ薬を探していた。左のベンチに手記がある。");
         }
     }
     else if (current >= 0 && player.grounded() && Config::stepProfile(current + 1).collapseSeconds > 0)
     {
-        swprintf_s(guideLine, L"Mây tan sau %.1f giây · Hãy rời bệ!", clouds.at(current).timeRemaining(sampleTime));
+        swprintf_s(guideLine, L"雲が消えるまで %.1f秒 · 次の足場へ！", clouds.at(current).timeRemaining(sampleTime));
         guideColor = Config::Ui::WARNING;
     }
     else if (profile.fades && !clouds.at(target).solidAt(sampleTime))
     {
-        swprintf_s(guideLine, L"%s · Đang mờ: chờ mây sáng lại mới có mặt đáp.", profile.name);
+        swprintf_s(guideLine, L"%s · 雲が明るくなるまで着地できません。", profile.name);
         guideColor = Config::Ui::WARNING;
     }
     else
@@ -3475,11 +3481,11 @@ void Render::drawGameplayCard(const Player& player, const CloudField& clouds, co
     wchar_t controlsLine[160];
     if (checkpointId >= 0)
     {
-        swprintf_s(controlsLine, L"Điểm nghỉ: bậc %d · Chuột: camera · Q/E: xoay · R: lượt mới · F1: thử nghiệm · F4: dựng cảnh · F11: toàn màn hình", checkpointId + 1);
+        swprintf_s(controlsLine, L"復帰：%d段 · マウス：視点 · Q/E：回転 · R：最初から · F1：デバッグ · F4：編集 · F11：全画面", checkpointId + 1);
     }
     else
     {
-        swprintf_s(controlsLine, L"Chuột: camera · Q/E: xoay · R: lượt mới · F1: thử nghiệm · F4: dựng cảnh · F11: toàn màn hình");
+        swprintf_s(controlsLine, L"マウス：視点 · Q/E：回転 · R：最初から · F1：デバッグ · F4：編集 · F11：全画面");
     }
     uiText(x + 20, y + 114, controlsLine, fontCaption_, Config::Ui::MUTED, w - 40);
 }
@@ -3488,25 +3494,25 @@ void Render::drawHud(int score,float altitude,int checkpointId,int supportCloud)
 {
     if (devSettings().region==1)
     {
-        wchar_t range[48];swprintf_s(range,L"Bậc %d–%d",devSettings().firstStair,devSettings().lastStair);
+        wchar_t range[48];swprintf_s(range,L"%d〜%d段",devSettings().firstStair,devSettings().lastStair);
         uiPanel(Config::Ui::SAFE,148,280,40);
-        uiText(44,157,L"Thử miền bướm",fontMsgSmall_,Config::Ui::LAVENDER);
+        uiText(44,157,L"蝶の領域テスト",fontMsgSmall_,Config::Ui::LAVENDER);
         uiText(200,159,range,fontCaption_,Config::Ui::MUTED,84);
     }
     const int x=Config::Ui::SAFE,y=Config::Ui::SAFE,w=372,h=114;
     uiPanel(x,y,w,h);
     wchar_t line[128];
-    swprintf_s(line,L"HÀNH TRÌNH · %d / %d",score+1,Config::STAIR_COUNT);
+    swprintf_s(line,L"旅の記録 · %d / %d",score+1,Config::STAIR_COUNT);
     uiText(x+20,y+12,line,fontHud_,Config::Ui::GOLD,w-40);
 
     const int meters = std::max(0, static_cast<int>(std::lround(altitude)));
-    if (checkpointId >= 0) swprintf_s(line, L"Độ cao: %d m  ·  Điểm nghỉ: bậc %d", meters, checkpointId + 1);
-    else swprintf_s(line, L"Độ cao: %d m  ·  Điểm nghỉ: chưa có", meters);
+    if (checkpointId >= 0) swprintf_s(line, L"高さ：%d m · 復帰地点：%d段目", meters, checkpointId + 1);
+    else swprintf_s(line, L"高さ：%d m · 復帰地点：なし", meters);
     uiText(x+20,y+42,line,fontMsgSmall_,Config::Ui::TEXT,w-40);
 
     const int activeSupport = supportCloud >= 0 ? supportCloud : score;
     const int totalMinutes = static_cast<int>(std::fmod(std::max(0.0f, currentHour_), 24.0f) * 60.0f);
-    const wchar_t* zone = oceanState_.amount>.5f?L"Đại dương lơ lửng · bậc 20–40":butterflyRegion(activeSupport) ? L"Miền bướm · bậc 1–19" : L"Trên những tầng mây";
+    const wchar_t* zone = oceanState_.amount>.5f?L"空に浮かぶ海 · 20〜40段":butterflyRegion(activeSupport) ? L"蝶の領域 · 1〜19段" : L"雲の階段の上で";
     swprintf_s(line, L"%s  ·  %02d:%02d", zone, (totalMinutes / 60) % 24, totalMinutes % 60);
     uiText(x+20,y+69,line,fontCaption_,butterflyRegion(activeSupport)?Config::Ui::LAVENDER:Config::Ui::MUTED,w-40);
 
@@ -3522,16 +3528,16 @@ void Render::drawHud(int score,float altitude,int checkpointId,int supportCloud)
         uiKey(rx + rw - 54, ry + 11, 36, L"F1");
         const float fps = GetFPS();
         if (fps > 0) swprintf_s(line, L"%.0f FPS  ·  %s  ·  3D %d×%d", fps, gpuLabel_, sceneWidth(), sceneHeight());
-        else swprintf_s(line, L"Đang đo FPS  ·  %s  ·  3D %d×%d", gpuLabel_, sceneWidth(), sceneHeight());
+        else swprintf_s(line, L"FPS計測中 · %s · 3D %d×%d", gpuLabel_, sceneWidth(), sceneHeight());
         uiText(rx + 20, ry + 42, line, fontCaption_, Config::Ui::TEXT, rw - 40);
         swprintf_s(line, L"F2: %s  ·  F3: %s",
-            cloudShaderActive() ? L"Mây mềm" : L"Mây cũ",
-            characterStyleActive() ? L"Toon & bóng đổ" : L"Nhân vật cũ");
+            cloudShaderActive() ? L"柔らかな雲" : L"従来の雲",
+            characterStyleActive() ? L"トゥーン・影" : L"従来のキャラクター");
         uiText(rx + 20, ry + 66, line, fontCaption_, Config::Ui::MUTED, rw - 40);
         if (developer_ && developer_->enabled())
         {
             uiPanel(rx, ry + rh + 8, rw, 30);
-            uiText(rx + 20, ry + rh + 14, L"ĐANG THỬ NGHIỆM (F1)", fontCaption_, Config::Ui::GOLD, rw - 40);
+            uiText(rx + 20, ry + rh + 14, L"デバッグ中（F1）", fontCaption_, Config::Ui::GOLD, rw - 40);
         }
     }
 }
@@ -3630,7 +3636,7 @@ void Render::drawNavigation(const Player& player, const CloudField& clouds)
             if(std::abs(left+42-actorX)>=90 || std::abs(top+17-actorY)>=150)
             {
                 const bool solid = clouds.at(id).solidAt(sampleTime);
-                wchar_t label[32];swprintf_s(label,solid?L"Bậc %d":L"Mờ · %d",id+1);uiPanel(left,top,84,34);
+                wchar_t label[32];swprintf_s(label,solid?L"%d段目":L"非実体 · %d",id+1);uiPanel(left,top,84,34);
                 uiText(left+12,top+6,label,fontMsgSmall_,solid?Config::Ui::TEXT:Config::Ui::WARNING);
             }
         }
@@ -3639,7 +3645,7 @@ void Render::drawNavigation(const Player& player, const CloudField& clouds)
 
 void Render::drawWonMessage(bool canRestart)
 {
-    const wchar_t* lines[] = {L"Đã nối đường qua tầng mây!", L"Nhấn Space để chơi lại"};
+    const wchar_t* lines[] = {L"雲の階段を渡りきった！", L"Spaceでもう一度"};
     const int fonts[] = {fontMsg_, fontMsgSmall_};
     drawCenterLines(lines, fonts, canRestart ? 2 : 1);
 }
@@ -3649,34 +3655,34 @@ void Render::drawReadyMessage()
     const int x=(Config::WINDOW_W-704)/2,y=Config::WINDOW_H-192;
     uiPanel(x,y,704,168,Config::Ui::PANEL);
     uiText(x+28,y+20,Config::GAME_TITLE,fontJapaneseMsg_,Config::Ui::GOLD);
-    uiText(x+28,y+58,L"50 bước qua mây. Điểm nghỉ sau mỗi 5 bước.",fontMsgSmall_,Config::Ui::MUTED);
-    uiKey(x+28,y+98,60,L"Space");uiText(x+102,y+102,L"Bắt đầu hành trình",fontHud_);
-    uiText(x+400,y+102,L"WASD: chạy  ·  Chuột: nhìn quanh",fontCaption_,Config::Ui::MUTED,276);
-    uiText(x+28,y+139,L"Shift: tăng tốc  ·  Space lần hai: nhảy đôi",fontCaption_,Config::Ui::MUTED,648);
+    uiText(x+28,y+58,L"50段の雲を渡る旅。5段ごとに復帰地点を記録。",fontMsgSmall_,Config::Ui::MUTED);
+    uiKey(x+28,y+98,60,L"Space");uiText(x+102,y+102,L"旅をはじめる",fontHud_);
+    uiText(x+400,y+102,L"WASD：移動 · マウス：視点",fontCaption_,Config::Ui::MUTED,276);
+    uiText(x+28,y+139,L"Shift：加速 · Spaceをもう一度：二段ジャンプ",fontCaption_,Config::Ui::MUTED,648);
 }
 
 void Render::drawOverMessage(int score, bool canRestart,int checkpointId)
 {
     wchar_t scoreLine[64];
-    swprintf_s(scoreLine, L"Đã lên đến bậc %d / %d", score+1,Config::STAIR_COUNT);
+    swprintf_s(scoreLine, L"%d / %d段まで到達", score+1,Config::STAIR_COUNT);
     wchar_t retry[100];
-    if(checkpointId>=0)swprintf_s(retry,L"Space / chuột trái  ·  Trở về bậc %d",checkpointId+1);
-    else swprintf_s(retry,L"Space / chuột trái  ·  Thử lại");
-    const wchar_t* lines[] = {L"Rơi xuống biển rồi",scoreLine,retry};
+    if(checkpointId>=0)swprintf_s(retry,L"Space / 左クリック · %d段目から再開",checkpointId+1);
+    else swprintf_s(retry,L"Space / 左クリック · 再挑戦");
+    const wchar_t* lines[] = {L"海に落ちてしまった",scoreLine,retry};
     const int fonts[] = { fontMsg_, fontMsgSmall_, fontMsgSmall_ };
     drawCenterLines(lines, fonts, canRestart ? 3 : 2);
 }
 
 void Render::drawPausedMessage()
 {
-    const wchar_t* lines[] = { L"Tạm dừng", L"Nhấp vào cửa sổ để chơi tiếp" };
+    const wchar_t* lines[] = { L"一時停止", L"ウィンドウをクリックして再開" };
     const int fonts[] = { fontMsg_, fontMsgSmall_ };
     drawCenterLines(lines, fonts, 2);
 }
 
 void Render::drawQuitConfirmMessage()
 {
-    const wchar_t* lines[] = { L"Kết thúc chuyến đi?", L"Esc lần nữa  ·  Thoát game", L"Space hoặc chuột trái  ·  Tiếp tục" };
+    const wchar_t* lines[] = { L"旅を終えますか？", L"Escをもう一度 · ゲームを終了", L"Space / 左クリック · 旅を続ける" };
     const int fonts[] = { fontMsg_, fontMsgSmall_,fontMsgSmall_ };
     drawCenterLines(lines, fonts, 3);
 }

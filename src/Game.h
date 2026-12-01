@@ -11,6 +11,8 @@
 #include "ScenePhysics.h"
 #include "SceneWorld.h"
 #include "OceanAudio.h"
+#include "ButterflyAudio.h"
+#include "StudioText.h"
 
 // Trạng thái và vòng đời của một ván chơi.
 class Game
@@ -32,7 +34,7 @@ public:
     void Reset();
     void setProject(const EngineProject& project) { project_=project;hasProject_=true; }
     bool ready() const { return worldInitialized_; }
-    const wchar_t* startupError() const { return startupError_; }
+    const wchar_t* startupError() const { return gameText_.get(startupError_); }
 
     ::Render::InitError initError() const { return initError_; }
     bool quitRequested() const { return quitRequested_; }
@@ -43,6 +45,7 @@ private:
     EngineProject project_;
     bool hasProject_=false;
     const wchar_t* startupError_=L"";
+    StudioText gameText_;
     void updateOpening(float dt);
     void activateOpeningItem(int item);
     void updateGameplay(float dt);
@@ -66,6 +69,7 @@ private:
     Camera camera_;
     ::Render render_;
     OceanAudio oceanAudio_;
+    ButterflyAudio butterflyAudio_;
     EnvironmentRegion environment_;
     SceneWorld world_;
     int worldPointerX_=0,worldPointerY_=0;
