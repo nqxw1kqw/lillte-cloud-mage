@@ -1,8 +1,12 @@
 # Âm thanh
 
-Miền bướm dùng `butterfly/meadow-wind.wav` (gió nhẹ, 18 giây) và `butterfly/fairy-chimes.wav` (tiếng ngân ngũ cung cùng cánh bướm nhẹ, 24 giây), tổng khoảng 7,07 MiB. Tạo lại bằng `python tools/generate-butterfly-audio.py`; script dùng bộ ghi WAV của `generate-ocean-audio.py`, chỉ cần Python chuẩn.
+Miền bướm dùng `butterfly/meadow-wind.wav` (gió rất nhẹ, 18 giây) và `butterfly/fairy-garden-elevenlabs.wav` (bản ElevenLabs 10 giây Shin đã chọn), tổng khoảng 4,71 MiB. Bản ElevenLabs được chuyển MP3→PCM stereo 16-bit 44.1 kHz, bỏ DC, xử lý mối nối và cân mức âm bằng `tools/prepare-butterfly-audio.py`; lần xử lý này không gọi API hoặc dùng credit. Giữ nguyên file nguồn đã tạo tốn 100 credit, không tạo lại.
 
-`ButterflyAudio` phát từ bậc 1–19 và mờ dần theo tiến độ cú nhảy vào 20. Âm không quay lại khi rời biển ở bậc 41. Reset/điểm hồi sinh miền bướm cho phép phát lại; focus, F1, F4, thoát và thua dùng cùng điều kiện dừng với đại dương. Điều chỉnh trong `Config::ButterflySound`. Mỗi lớp âm nạp một lần bằng DxLib; không gọi API trực tuyến.
+Ghi công và điều kiện dùng tài nguyên ElevenLabs ở `butterfly/ATTRIBUTION.txt`; đây là âm tạo từ gói Free cho bản thử phi thương mại. Không đặt key vào game, tài nguyên, mã nguồn hoặc gói ZIP.
+
+`fairy-chimes.wav` là bản tổng hợp dự phòng cũ, được giữ trong nguồn nhưng không nạp/phát hoặc đóng gói vào runtime mới. Script `generate-butterfly-audio.py` tạo lại tài nguyên offline và ghi `procedural-manifest.json` để không ghi đè manifest đang dùng. Processor ElevenLabs dùng NumPy/soundfile đã cài trong môi trường MCP, không thêm thư viện runtime.
+
+`ButterflyAudio` phát từ bậc 1–19 và mờ dần theo tiến độ cú nhảy vào 20. Hai miền dùng căn bậc hai của gain để công suất không hụt ở giữa chuyển cảnh. Âm bướm không quay lại khi rời biển ở bậc 41. Reset/điểm hồi sinh miền bướm cho phép phát lại; focus, F1, F4, thoát và thua dùng cùng điều kiện dừng với đại dương. Điều chỉnh trong `Config::ButterflySound` và `Config::OceanSound`. Mỗi lớp âm nạp một lần bằng DxLib; không gọi API trực tuyến.
 
 Miền đại dương dùng hai vòng WAV stereo PCM 16-bit, 44.1 kHz:
 

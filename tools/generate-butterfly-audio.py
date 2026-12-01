@@ -81,5 +81,6 @@ if __name__ == "__main__":
         "files": [writer.write_loop("meadow-wind.wav", meadow_wind(), .24),
                   writer.write_loop("fairy-chimes.wav", fairy_chimes(), .34)],
     }
-    (writer.OUTPUT / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    # Giữ manifest đang dùng của bản ElevenLabs khi tạo lại lớp dự phòng.
+    (writer.OUTPUT / "procedural-manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(manifest, indent=2))

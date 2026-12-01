@@ -11,8 +11,8 @@ import zipfile
 NS = "http://schemas.microsoft.com/developer/msbuild/2003"
 ET.register_namespace("", NS)
 EXCLUDED_SOURCE = {"EditorApplication.cpp", "EditorApplication.h", "RenderStudio.cpp", "PlaySession.cpp", "PlaySession.h"}
-TAG = "dxlib-ja-20261201"
-PACKAGE_NAME = "MahoutsukaiNoHimitsu-DxLib-JA-Windows-x64-2026-12-01"
+TAG = "dxlib-elevenlabs-20261201"
+PACKAGE_NAME = "MahoutsukaiNoHimitsu-DxLib-JA-Audio-Windows-x64-2026-12-01"
 
 README = (Path(__file__).resolve().parents[1] / "docs/release-readme-ja.md").read_text(encoding="utf-8")
 
@@ -30,7 +30,9 @@ CREDITS = """# Ghi công và giấy phép
 
 Bốn giấy phép loài cá đi kèm trong `assets/models/ocean/*-LICENSE.txt`. Các bản dùng trong game đã chuyển GLB sang MV1, đổi hệ trục, chuẩn hóa màu và bake animation; kích thước cá mập được phóng đại khi vẽ. Giấy phép CC BY 4.0: https://creativecommons.org/licenses/by/4.0/ .
 
-Gió, tiếng ngân và cánh bướm được tổng hợp bằng `tools/generate-butterfly-audio.py`; nền nước và bọt khí bằng `tools/generate-ocean-audio.py`, không dùng bản thu bên ngoài. Ảnh logo và tên game do Shin cung cấp, giữ ảnh gốc và tạo bản sáng để dùng trên nền đen.
+Âm cảnh chính của miền bướm được tạo bằng **ElevenLabs** (https://elevenlabs.io), model `eleven_text_to_sound_v2`, rồi cân âm/chuyển WAV/xử lý vòng lặp bằng `tools/prepare-butterfly-audio.py`. Ghi công đầy đủ và điều kiện sử dụng ở `assets/sounds/butterfly/ATTRIBUTION.txt`. Âm ElevenLabs từ gói Free dành cho bản thử phi thương mại; không gán giấy phép mã nguồn của game cho tài nguyên này.
+
+Lớp gió nhẹ và bản âm bướm tổng hợp dự phòng dùng `tools/generate-butterfly-audio.py`; nền nước/bọt khí dùng `tools/generate-ocean-audio.py`. Game chỉ phát file có sẵn, không cần API key hoặc credit khi chơi. Ảnh logo và tên game do Shin cung cấp, giữ ảnh gốc và tạo bản sáng để dùng trên nền đen.
 """
 
 BUILD = """# Biên dịch bản game DxLib
@@ -84,7 +86,11 @@ def assets(source, output, development):
     paths += [p for p in (source / "assets/images/branding").iterdir() if p.is_file() and (development or p.name.endswith("-light.png"))]
     paths += [p for p in (source / "assets/shaders").iterdir() if p.is_file() and p.suffix.lower() in ({".pso", ".vso", ".hlsl", ".ps1"} if development else {".pso", ".vso"})]
     paths += [p for p in (source / "assets/sounds/ocean").iterdir() if p.is_file() and p.suffix.lower() in {".wav", ".json"}]
-    paths += [p for p in (source / "assets/sounds/butterfly").iterdir() if p.is_file() and p.suffix.lower() in {".wav", ".json"}]
+    butterfly = source / "assets/sounds/butterfly"
+    active_audio = {entry["file"] for entry in json.loads((butterfly / "manifest.json").read_text(encoding="utf-8"))["files"]}
+    paths += [p for p in butterfly.iterdir() if p.is_file() and
+              (p.name in active_audio or p.name in {"manifest.json", "ATTRIBUTION.txt"} or
+               (development and p.suffix.lower() in {".wav", ".json"}))]
     for path in paths:
         copy(path, output / path.relative_to(source))
     for name in ["MahoutsukaiNoHimitsu.scene"]:
@@ -148,7 +154,7 @@ def snapshot(source, output, dxlib):
     write(output / "docs/build.md", BUILD)
     write(output / "Build-DxLib.ps1", BUILD_PS, True)
     write(output / ".gitignore", ".vs/\nbin/\nobj/\ndist/\n*.user\n*.pdb\n*.obj\n*.log\nLog.txt\n.env\n.env.*\n__pycache__/\n")
-    for tool in ["package-dxlib.py", "generate-ocean-audio.py", "generate-butterfly-audio.py"]:
+    for tool in ["package-dxlib.py", "generate-ocean-audio.py", "generate-butterfly-audio.py", "prepare-butterfly-audio.py"]:
         copy(source / "tools" / tool, output / "tools" / tool)
     for name in ["README.md", "OFL.txt"]:
         copy(source / "assets/fonts" / name, output / "assets/fonts" / name)
@@ -173,7 +179,7 @@ def package(source, output):
     for name in ["CREDITS.md", "licenses/DxLib-3.24f.txt"]:
         copy(source / name, portable / name)
     write(portable / "README.md", README.split("## ソースからビルド")[0] + "\nライセンスとクレジット：CREDITS.mdを参照。\n")
-    manifest = {"tag": TAG, "title": "魔法使いの秘密", "platform": "Windows x64", "language": "ja-JP", "font": "Zen Maru Gothic", "butterfly_audio": "offline wind and fairy chimes, crossfade at stair 20", "dxlib": "3.24f", "shark_length": 360, "shark_motion": "smooth random waypoints overhead following player", "journey": {"butterflies_first": 1, "transition_stair": 20, "ocean_last": 40, "debug": "F1 after Start"}, "files": []}
+    manifest = {"tag": TAG, "title": "魔法使いの秘密", "platform": "Windows x64", "language": "ja-JP", "font": "Zen Maru Gothic", "butterfly_audio": "ElevenLabs fairy ambience with quiet procedural wind; equal-power crossfade at stair 20", "audio_attribution": "ElevenLabs https://elevenlabs.io (non-commercial Free-plan audio)", "runtime_online_calls": 0, "dxlib": "3.24f", "shark_length": 360, "shark_motion": "smooth random waypoints overhead following player", "journey": {"butterflies_first": 1, "transition_stair": 20, "ocean_last": 40, "debug": "F1 after Start"}, "files": []}
     for path in sorted(portable.rglob("*")):
         if path.is_file():
             manifest["files"].append({"path": path.relative_to(portable).as_posix(), "bytes": path.stat().st_size, "sha256": hashlib.sha256(path.read_bytes()).hexdigest()})

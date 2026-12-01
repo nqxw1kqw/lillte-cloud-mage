@@ -12,4 +12,6 @@
 
 Bốn giấy phép loài cá đi kèm trong `assets/models/ocean/*-LICENSE.txt`. Các bản dùng trong game đã chuyển GLB sang MV1, đổi hệ trục, chuẩn hóa màu và bake animation; kích thước cá mập được phóng đại khi vẽ. Giấy phép CC BY 4.0: https://creativecommons.org/licenses/by/4.0/ .
 
-Gió, tiếng ngân và cánh bướm được tổng hợp bằng `tools/generate-butterfly-audio.py`; nền nước và bọt khí bằng `tools/generate-ocean-audio.py`, không dùng bản thu bên ngoài. Ảnh logo và tên game do Shin cung cấp, giữ ảnh gốc và tạo bản sáng để dùng trên nền đen.
+Âm cảnh chính của miền bướm được tạo bằng **ElevenLabs** (https://elevenlabs.io), model `eleven_text_to_sound_v2`, rồi cân âm/chuyển WAV/xử lý vòng lặp bằng `tools/prepare-butterfly-audio.py`. Ghi công đầy đủ và điều kiện sử dụng ở `assets/sounds/butterfly/ATTRIBUTION.txt`. Âm ElevenLabs từ gói Free dành cho bản thử phi thương mại; không gán giấy phép mã nguồn của game cho tài nguyên này.
+
+Lớp gió nhẹ và bản âm bướm tổng hợp dự phòng dùng `tools/generate-butterfly-audio.py`; nền nước/bọt khí dùng `tools/generate-ocean-audio.py`. Game chỉ phát file có sẵn, không cần API key hoặc credit khi chơi. Ảnh logo và tên game do Shin cung cấp, giữ ảnh gốc và tạo bản sáng để dùng trên nền đen.

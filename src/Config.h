@@ -517,7 +517,7 @@ namespace Config
     {
         constexpr std::array<const wchar_t*, 2> FILES{{
             L"assets/sounds/ocean/underwater-bed.wav", L"assets/sounds/ocean/bubble-stream.wav"}};
-        constexpr std::array<float, 2> VOLUMES{{150, 105}};
+        constexpr std::array<float, 2> VOLUMES{{130, 95}};
         constexpr std::array<float, 2> DEPTH_ATTENUATION{{0.25f, 0.70f}};
         constexpr float FADE_SECONDS = 0.85f;
     }
@@ -526,8 +526,8 @@ namespace Config
     namespace ButterflySound
     {
         constexpr std::array<const wchar_t*, 2> FILES{{
-            L"assets/sounds/butterfly/meadow-wind.wav", L"assets/sounds/butterfly/fairy-chimes.wav"}};
-        constexpr std::array<float, 2> VOLUMES{{110, 92}};
+            L"assets/sounds/butterfly/meadow-wind.wav", L"assets/sounds/butterfly/fairy-garden-elevenlabs.wav"}};
+        constexpr std::array<float, 2> VOLUMES{{44, 160}};
         constexpr float FADE_SECONDS = 0.85f;
     }
 

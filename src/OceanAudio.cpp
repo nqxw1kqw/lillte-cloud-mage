@@ -52,7 +52,7 @@ void OceanAudio::update(float dt, const EnvironmentRegion::State& state, bool ac
     {
         auto& layer = layers_[i];
         const float depthGain = 1.0f - depth * Config::OceanSound::DEPTH_ATTENUATION[i];
-        const int volume = static_cast<int>(std::lround(Config::OceanSound::VOLUMES[i] * gain_ * depthGain));
+        const int volume = static_cast<int>(std::lround(Config::OceanSound::VOLUMES[i] * std::sqrt(gain_) * depthGain));
         if (volume != layer.volume)
         {
             if (!check(ChangeVolumeSoundMem(volume, layer.handle))) { shutdown(); return; }

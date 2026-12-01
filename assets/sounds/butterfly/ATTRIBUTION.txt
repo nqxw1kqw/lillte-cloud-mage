@@ -1,0 +1,9 @@
+Butterfly fairy ambience generated with ElevenLabs — https://elevenlabs.io
+Model: eleven_text_to_sound_v2. Original generation: 2026-12-01, 10 seconds.
+Prepared for 魔法使いの秘密 by 4Crown Studio: PCM conversion, gain adjustment and loop seam processing.
+
+This sample uses audio generated with the account's Free credits and is distributed for non-commercial use with attribution. The ElevenLabs audio remains subject to ElevenLabs Terms of Use: https://elevenlabs.io/terms-of-use
+The game's source-code license does not grant additional rights to this audio. Commercial use requires the appropriate rights for the original generation.
+
+The quiet meadow-wind layer is synthesized locally by tools/generate-butterfly-audio.py.
+Playing the game uses local WAV files only; no API key, network request or additional credits are required.

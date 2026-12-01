@@ -1,8 +1,8 @@
 {
-  "generator": "tools/generate-butterfly-audio.py",
-  "source": "Procedural synthesis; Python standard library only",
-  "external_recordings": false,
-  "api_calls": 0,
+  "processor": "tools/prepare-butterfly-audio.py",
+  "source": "Existing ElevenLabs preview plus procedural wind",
+  "processing_api_calls": 0,
+  "runtime_online_calls": 0,
   "files": [
     {
       "file": "meadow-wind.wav",
@@ -18,17 +18,23 @@
       "sha256": "ea8cbd83ccb55a36964a0b2a86ee3cf561d5cb4c7887d39d09e82536c43ed32a"
     },
     {
-      "file": "fairy-chimes.wav",
-      "seconds": 24.0,
+      "file": "fairy-garden-elevenlabs.wav",
+      "seconds": 10.0,
       "sample_rate": 44100,
       "channels": 2,
       "bits": 16,
-      "peak_dbfs": -9.37,
-      "rms_dbfs": -25.79,
+      "peak_dbfs": -3.74,
+      "rms_dbfs": -22.23,
       "loop_seam_step": 0,
-      "max_sample_step": 2393,
-      "bytes": 4233644,
-      "sha256": "3476353cce9555f3fd9660150c38d0ac71716cbdbbcc2407c23271b8d96c0508"
+      "bytes": 1764044,
+      "sha256": "d3a822e12f690005b8a45f3103e8a8c944cda67a1b99c49d2929b9edf607cc76",
+      "source_sha256": "0ab21df73737cf2eca5f10667506a416f348f7bb6d64b8c90e3a37ade1159040",
+      "gain_db": 8.81,
+      "source_provider": "ElevenLabs",
+      "model": "eleven_text_to_sound_v2",
+      "original_generation_credits": 100,
+      "processing_api_calls": 0
     }
-  ]
+  ],
+  "attribution": "Butterfly ambience generated with ElevenLabs (https://elevenlabs.io). Loop processing by 4Crown Studio."
 }

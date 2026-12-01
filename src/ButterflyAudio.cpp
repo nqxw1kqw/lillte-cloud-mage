@@ -51,7 +51,8 @@ void ButterflyAudio::update(float dt, float journeyAmount, int supportCloud, boo
     for (size_t i = 0; i < layers_.size(); ++i)
     {
         auto& layer = layers_[i];
-        const int volume = static_cast<int>(std::lround(Config::ButterflySound::VOLUMES[i] * gain_));
+        // Giữ công suất tổng khi hai miền cùng phát, tránh hụt âm ở giữa chuyển cảnh.
+        const int volume = static_cast<int>(std::lround(Config::ButterflySound::VOLUMES[i] * std::sqrt(gain_)));
         if (volume != layer.volume)
         {
             if (!check(ChangeVolumeSoundMem(volume, layer.handle))) { shutdown(); return; }
