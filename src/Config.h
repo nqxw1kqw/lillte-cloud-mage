@@ -469,6 +469,22 @@ namespace Config
     constexpr float MOTH_SCALE = 15.0f;
     constexpr int MOTH_COLOR = 0xbcb4ff;
     constexpr int MOTH_TITLE_Y = 118;
+    namespace Dream
+    {
+        constexpr std::array PALETTES{0xb7a0ee,0x8cd3df,0xa5dbbe,0xeeb1d4,0xccb9ef,0xa4c5ed};
+        constexpr int SKY_TOP=0x111b37,SKY_HORIZON=0x645375,SKY_BOTTOM=0x343350;
+        constexpr float SKY_BLEND=.72f,FOG_START=48,FOG_END=195;
+        constexpr std::array<float,3> CLOUD_TINT{{.72f,.75f,.97f}};
+        constexpr std::array<float,3> AMBIENT{{.18f,.19f,.28f}},DIFFUSE{{.50f,.57f,.76f}},FILL{{.23f,.25f,.34f}},WITCH_LIGHT{{.88f,.92f,1.0f}};
+        constexpr float EMISSION=.76f,RARE_EMISSION=1.10f;
+        constexpr float ORBIT_SWAY=.25f,ORBIT_SWAY_RATE=.12f,BOB_SCALE=.65f,BANK_SCALE=.55f;
+        constexpr int TINT_STEPS=32,SPRITE_SIZE=64,MAX_GLOWS=144,MAX_MOTES=96,MAX_WISPS=12;
+        constexpr int MOTES_PER_CLOUD=12;
+        constexpr float GLOW_RADIUS=1.4f,RARE_GLOW_SCALE=1.4f,GLOW_ALPHA=.19f,PULSE_RATE=.65f;
+        constexpr float MOTE_RADIUS=.14f,MOTE_ALPHA=.62f,MOTE_RISE=.035f,MOTE_HEIGHT=16;
+        constexpr float DRAW_DISTANCE=90,MOTE_ORBIT=22,MOTE_MIN_Y=4;
+        constexpr float WISP_WIDTH=24,WISP_HEIGHT=3.5f,WISP_ALPHA=.075f,WISP_Y=-2.5f;
+    }
     constexpr int ENV_RUNE_SEGMENTS = 36;
     constexpr float GOAL_HEIGHT = 3.0f;
     constexpr float GOAL_RADIUS = 0.75f;

@@ -222,6 +222,8 @@ private:
     const DeveloperMode* developer_=nullptr;
     int butterflyDraws_=0;
     int butterflyPoseUpdates_=0;
+    float dreamRegionWeight_=0,dreamAmount_=0;
+    int dreamGlowDraws_=0,dreamMoteDraws_=0,dreamWispDraws_=0;
     struct WitchRun;
     struct CloudPuffMesh;
     struct EnvironmentScene;
@@ -232,6 +234,8 @@ private:
     struct OpeningScene;
     struct CharacterVisual;
     struct SceneLighting;
+    struct DreamScene;
+    std::unique_ptr<DreamScene> dream_;
     std::unique_ptr<CharacterVisual> characterVisual_;
     std::unique_ptr<SceneLighting> sceneLighting_;
     bool characterStyleEnabled_=true,characterStyleReady_=false;
@@ -287,11 +291,12 @@ private:
     void drawLandingMarker(const LandingMarker& marker);
     void drawWitch(const Player& player);
     bool loadButterfly();
-    int butterflyPose(size_t palette, bool rare, int key, double time, const Vec3& position);
+    int butterflyPose(size_t palette, bool rare, int key, double time, const Vec3& position, float dreamAmount=0);
     struct ButterflyPose
     {
         int model=-1, clip=-1;
         long long tick=-1;
+        int dreamStep=-1;
     };
     std::array<ButterflyPose,(Config::BUTTERFLY_PALETTES.size()+1)*2*Config::Effects::BUTTERFLY_POSE_PHASES> butterflyPoses_{};
     bool butterflyPosesReady_=false;
@@ -299,6 +304,10 @@ private:
     void drawMothRegion(const CloudField& clouds, const Player& player);
     bool tintButterfly(int model, const Config::RgbF& color, float emission);
     Config::RgbF rareButterflyColor(double time, int key) const;
+    Config::RgbF dreamButterflyColor(size_t palette,const Config::RgbF& source,float amount) const;
+    void initDreamSprite();
+    void queueDreamGlow(const Vec3& position,size_t palette,bool rare,double time,int key);
+    void drawDreamAtmosphere(const CloudField& clouds,const Player& player,const Camera& camera,double time);
     void updateRunPose(float runTime);
     void drawCenterLines(const wchar_t* const* lines, const int* fonts, int lineCount,
                          int centerY = Config::WINDOW_H / 2);

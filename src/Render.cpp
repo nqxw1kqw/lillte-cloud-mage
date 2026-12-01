@@ -136,6 +136,14 @@ struct Render::SkyScene
     std::array<VERTEX2DSHADER,6> quad{};
 };
 
+struct Render::DreamScene
+{
+    struct Glow {Vec3 position;size_t palette;float size,alpha;};
+    int sprite=-1,glowCount=0;
+    std::array<Glow,Config::Dream::MAX_GLOWS> glows{};
+    std::array<VERTEX3D,(Config::Dream::MAX_GLOWS+Config::Dream::MAX_MOTES+Config::Dream::MAX_WISPS)*6> vertices{};
+};
+
 struct Render::CharacterVisual
 {
     struct Material {
@@ -776,6 +784,12 @@ void Render::shutdown()
         if (sky_->noiseTexture!=-1) check(DeleteGraph(sky_->noiseTexture),L"Xóa bảng nhiễu bầu trời");
         sky_.reset();
     }
+    if(dream_)
+    {
+        if(dream_->sprite>=0)check(DeleteGraph(dream_->sprite),L"Dọn quầng sáng miền mơ");
+        dream_.reset();
+    }
+    dreamAmount_=0;dreamRegionWeight_=0;
     if (seaShader_)
     {
         if (seaShader_->vertex != -1) check(DeleteShader(seaShader_->vertex), L"Xóa vertex shader biển");
@@ -930,6 +944,8 @@ void Render::drawWorld(const Player& player, const CloudField& clouds, const Cam
     transparentPass_=false;transparentSurface_=nullptr;syncSceneTextures();
     butterflyDraws_=0;
     butterflyPoseUpdates_=0;
+    dreamGlowDraws_=0;dreamMoteDraws_=0;dreamWispDraws_=0;
+    if(dream_)dream_->glowCount=0;
     const auto& settings=devSettings();
     const double sampleTime = clouds.renderTime();
     const double fxTime = effectTime(sampleTime);
@@ -938,6 +954,11 @@ void Render::drawWorld(const Player& player, const CloudField& clouds, const Cam
     const bool freeEditor=editor_ && editor_->open() && !gameCameraPreview_;
     oceanState_=EnvironmentRegion::sample(clouds,freeEditor?camera.target():player.position(),editor_?editor_->seaLevel():Config::SEA_Y,freeEditor?-1.0f:oceanBlend);
     oceanState_.observer=player.position();
+    if(progress<0)progress=player.supportingCloud();
+    const bool showButterflies=settings.butterflies && (settings.region==1 || progress<settings.lastStair ||
+        (player.supportingCloud()==Config::Ocean::FIRST_STAIR-1 && oceanState_.amount<Config::Ocean::SEA_HIDE_AMOUNT));
+    dreamRegionWeight_=showButterflies && settings.region!=2 &&
+        (settings.region==1 || progress>=settings.firstStair-1) ? 1-oceanState_.amount : 0;
     updateSkyAndLighting(player.position(), camera, fxTime);
     applyOceanLighting();
     updateStudioLights(clouds,camera);
@@ -951,12 +972,11 @@ void Render::drawWorld(const Player& player, const CloudField& clouds, const Cam
     if(settings.scenery) drawSceneryClouds(clouds, camera, false);
     drawCharacterShadow(player,clouds);
     drawWitch(player);
-    if(progress<0) progress=player.supportingCloud();
-    if(settings.butterflies && (settings.region==1 || progress<settings.lastStair ||
-        (player.supportingCloud()==Config::Ocean::FIRST_STAIR-1 && oceanState_.amount<Config::Ocean::SEA_HIDE_AMOUNT)))
+    if(showButterflies)
         {drawButterflies(clouds, player.position());drawMothRegion(clouds, player);}
     if(settings.scenery) drawSceneryClouds(clouds, camera, true);
     drawEditorObjects(clouds);
+    drawDreamAtmosphere(clouds,player,camera,fxTime);
     if(ocean_){check(ocean_->life(oceanState_,camera,fxTime,sceneLighting_?sceneLighting_->night:0)?0:-1,L"Sinh vật trong miền đại dương");oceanFishDraws_=ocean_->fishDraws();}
     // Viền thuộc cảnh 3D để mây che được và cùng nhận sương, nước, hậu kỳ.
     if(guides && (!editor_ || !editor_->open() || gameCameraPreview_)) drawStepSignals(player,clouds);
@@ -1423,7 +1443,7 @@ bool Render::loadButterfly()
     return true;
 }
 
-int Render::butterflyPose(size_t palette, bool rare, int key, double time, const Vec3& position)
+int Render::butterflyPose(size_t palette, bool rare, int key, double time, const Vec3& position,float dreamAmount)
 {
     constexpr int phases=Config::Effects::BUTTERFLY_POSE_PHASES;
     const bool isNear=cloudShader_ && std::hypot(std::hypot(position.x-cloudShader_->eye.x,position.z-cloudShader_->eye.z),position.y-cloudShader_->eye.y)<Config::Effects::BUTTERFLY_NEAR_DISTANCE;
@@ -1432,6 +1452,15 @@ int Render::butterflyPose(size_t palette, bool rare, int key, double time, const
     const int phase=std::clamp(static_cast<int>(phaseTime*Config::BUTTERFLY_ANIMATION_FPS/butterflyClipTicks_*phases),0,phases-1);
     const size_t group=rare?Config::BUTTERFLY_PALETTES.size():palette;
     auto& pose=butterflyPoses_[(group*2+(isNear?0:1))*phases+static_cast<size_t>(phase)];
+    const int dreamStep=static_cast<int>(std::lround(std::clamp(dreamAmount,0.0f,1.0f)*Config::Dream::TINT_STEPS));
+    if(!rare && pose.dreamStep!=dreamStep)
+    {
+        const int color=Config::BUTTERFLY_PALETTES[palette];
+        const Config::RgbF day{((color>>16)&255)/255.f,((color>>8)&255)/255.f,(color&255)/255.f};
+        const float amount=dreamStep/static_cast<float>(Config::Dream::TINT_STEPS);
+        if(tintButterfly(pose.model,dreamButterflyColor(palette,day,amount),Config::BUTTERFLY_EMISSION+
+            (Config::Dream::EMISSION-Config::BUTTERFLY_EMISSION)*amount))pose.dreamStep=dreamStep;
+    }
     const long long tick=static_cast<long long>(std::floor(time*hz));
     if (pose.tick!=tick)
     {
@@ -1477,6 +1506,108 @@ Config::RgbF Render::rareButterflyColor(double time, int key) const
     return {channel(0),channel(Config::FULL_TURN/3),channel(2*Config::FULL_TURN/3)};
 }
 
+Config::RgbF Render::dreamButterflyColor(size_t palette,const Config::RgbF& source,float amount) const
+{
+    const int color=Config::Dream::PALETTES[palette%Config::Dream::PALETTES.size()];
+    return {source.r+(((color>>16)&255)/255.f-source.r)*amount,
+        source.g+(((color>>8)&255)/255.f-source.g)*amount,source.b+((color&255)/255.f-source.b)*amount};
+}
+
+void Render::initDreamSprite()
+{
+    dream_=std::make_unique<DreamScene>();
+    BASEIMAGE image{};
+    constexpr int size=Config::Dream::SPRITE_SIZE;
+    if(CreateARGB8ColorBaseImage(size,size,&image)==-1){check(-1,L"Tạo ảnh quầng sáng miền mơ");return;}
+    bool ok=true;
+    for(int y=0;y<size;++y)for(int x=0;x<size;++x)
+    {
+        const float dx=(x+.5f)/size*2-1,dy=(y+.5f)/size*2-1,r2=dx*dx+dy*dy;
+        const float alpha=std::max(0.0f,(std::exp(-4*r2)-std::exp(-4.f))/(1-std::exp(-4.f)));
+        ok=(SetPixelBaseImage(&image,x,y,255,255,255,static_cast<int>(255*alpha))!=-1)&&ok;
+    }
+    if(ok)dream_->sprite=CreateGraphFromBaseImage(&image);
+    check(ReleaseBaseImage(&image),L"Dọn ảnh quầng sáng tạm");
+    check(dream_->sprite,L"Nạp quầng sáng miền mơ");
+}
+
+void Render::queueDreamGlow(const Vec3& position,size_t palette,bool rare,double time,int key)
+{
+    if(!dream_ || dream_->sprite<0 || dreamAmount_<=0 || dream_->glowCount>=Config::Dream::MAX_GLOWS)return;
+    const float pulse=.86f+.14f*std::sin(static_cast<float>(time)*Config::Dream::PULSE_RATE+key*Config::BUTTERFLY_PHASE);
+    dream_->glows[static_cast<size_t>(dream_->glowCount++)]={position,palette,
+        Config::Dream::GLOW_RADIUS*(rare?Config::Dream::RARE_GLOW_SCALE:1),Config::Dream::GLOW_ALPHA*pulse*dreamAmount_};
+}
+
+void Render::drawDreamAtmosphere(const CloudField& clouds,const Player& player,const Camera& camera,double time)
+{
+    if(!dream_ || dream_->sprite<0 || dreamAmount_<=0)return;
+    const auto eye=camera.position(),target=camera.target();
+    const auto forward=VNorm(VGet(target.x-eye.x,target.y-eye.y,target.z-eye.z));
+    const auto right=VNorm(VCross(VGet(0,1,0),forward)),up=VCross(forward,right);
+    const float uv[6][2]={{0,0},{1,0},{0,1},{0,1},{1,0},{1,1}};
+    size_t vertex=0;
+    auto quad=[&](Vec3 p,float width,float height,size_t palette,float alpha)
+    {
+        if(vertex+6>dream_->vertices.size() || alpha<=0 || outsideView(p,std::max(width,height)))return false;
+        const int color=Config::Dream::PALETTES[palette%Config::Dream::PALETTES.size()];
+        const float nearFade=std::clamp((std::sqrt((p.x-eye.x)*(p.x-eye.x)+(p.y-eye.y)*(p.y-eye.y)+(p.z-eye.z)*(p.z-eye.z))-2)/4,0.0f,1.0f);
+        for(const auto& tex:uv)
+        {
+            auto& v=dream_->vertices[vertex++];v={};
+            v.pos=VAdd(VGet(p.x,p.y,p.z),VAdd(VScale(right,(tex[0]-.5f)*width),VScale(up,(.5f-tex[1])*height)));
+            v.norm=VScale(forward,-1);v.dif=GetColorU8((color>>16)&255,(color>>8)&255,color&255,
+                static_cast<int>(std::clamp(alpha*nearFade*255,0.0f,255.0f)));v.u=tex[0];v.v=tex[1];
+        }
+        return true;
+    };
+    for(int i=0;i<dream_->glowCount;++i)
+    {
+        const auto& glow=dream_->glows[static_cast<size_t>(i)];
+        if(quad(glow.position,glow.size*2,glow.size*1.4f,glow.palette,glow.alpha))++dreamGlowDraws_;
+    }
+    const auto playerPos=player.position();const auto& settings=devSettings();
+    for(int c=0;c<clouds.count();++c)
+    {
+        const auto& cloud=clouds.at(c);
+        if(settings.region==1?std::abs(cloud.id-player.supportingCloud())>1:!butterflyRegion(cloud.id))continue;
+        const auto center=cloud.positionAt(clouds.renderTime());
+        const float distance=std::hypot(center.x-playerPos.x,center.z-playerPos.z);
+        if(distance>Config::Dream::DRAW_DISTANCE)continue;
+        const float fade=std::clamp(1-distance/Config::Dream::DRAW_DISTANCE,0.0f,1.0f)*dreamAmount_;
+        if(settings.fog && dreamWispDraws_<Config::Dream::MAX_WISPS)
+        {
+            const float phase=static_cast<float>(time)*.07f+cloud.id*Config::BUTTERFLY_PHASE;
+            const Vec3 wisp{center.x+std::sin(phase)*5,center.y+Config::Dream::WISP_Y,center.z+std::cos(phase)*5};
+            if(quad(wisp,Config::Dream::WISP_WIDTH,Config::Dream::WISP_HEIGHT,static_cast<size_t>(cloud.id),Config::Dream::WISP_ALPHA*fade))++dreamWispDraws_;
+        }
+        for(int i=0;i<Config::Dream::MOTES_PER_CLOUD && dreamMoteDraws_<Config::Dream::MAX_MOTES;++i)
+        {
+            const int key=cloud.id*Config::Dream::MOTES_PER_CLOUD+i;
+            const double phase=key*.61803398875+time*Config::Dream::MOTE_RISE;
+            const float rise=static_cast<float>(phase-std::floor(phase)),angle=key*Config::BUTTERFLY_PHASE+static_cast<float>(time)*.025f;
+            const float radius=Config::Dream::MOTE_ORBIT*(.3f+.7f*(i%7)/6.f);
+            const Vec3 position{center.x+std::sin(angle)*radius,center.y+Config::Dream::MOTE_MIN_Y+rise*Config::Dream::MOTE_HEIGHT,
+                center.z+std::cos(angle)*radius*.8f};
+            const float envelope=std::sin(rise*PI_F);
+            const float size=Config::Dream::MOTE_RADIUS*(1+(i%3)*.35f);
+            if(quad(position,size*2,size*2,static_cast<size_t>(key),Config::Dream::MOTE_ALPHA*envelope*envelope*fade))++dreamMoteDraws_;
+        }
+    }
+    if(vertex==0)return;
+    const int drawMode=GetDrawMode();check(drawMode,L"Đọc lọc quầng sáng");
+    check(SetUseLighting(FALSE),L"Hạt mơ tự phát sáng");
+    check(SetUseZBuffer3D(TRUE),L"Hạt mơ bị cảnh che khuất");
+    check(SetWriteZBuffer3D(FALSE),L"Hạt mơ không ghi đè độ sâu");
+    check(SetDrawMode(DX_DRAWMODE_BILINEAR),L"Lọc mềm quầng sáng");
+    check(SetDrawBlendMode(DX_BLENDMODE_ADD,255),L"Cộng sáng dịu miền mơ");
+    check(DrawPolygon3D(dream_->vertices.data(),static_cast<int>(vertex/3),dream_->sprite,TRUE),L"Vẽ quầng bướm và bụi mơ");
+    check(SetDrawBlendMode(DX_BLENDMODE_NOBLEND,0),L"Khôi phục hòa trộn sau miền mơ");
+    if(drawMode>=0)check(SetDrawMode(drawMode),L"Khôi phục lọc sau miền mơ");
+    check(SetWriteZBuffer3D(TRUE),L"Khôi phục độ sâu sau miền mơ");
+    check(SetUseLighting(TRUE),L"Khôi phục đèn sau miền mơ");
+}
+
 void Render::drawMothRegion(const CloudField& clouds, const Player& player)
 {
     const auto& settings=devSettings();
@@ -1497,18 +1628,29 @@ void Render::drawMothRegion(const CloudField& clouds, const Player& player)
             const float phase=key*Config::BUTTERFLY_PHASE;
             const float radius=Config::MOTH_ORBIT_MIN+Config::MOTH_ORBIT_SPREAD*(i%7)/6.0f;
             const float a=static_cast<float>(time*Config::MOTH_SPEED)+phase;
+            const float orbit=a+dreamAmount_*Config::Dream::ORBIT_SWAY*std::sin(static_cast<float>(time)*Config::Dream::ORBIT_SWAY_RATE+phase);
+            const float bobScale=1+(Config::Dream::BOB_SCALE-1)*dreamAmount_;
             const float y=center.y+Config::MOTH_HEIGHT_MIN+Config::MOTH_HEIGHT_SPREAD*(i%5)/4.0f+
-                          Config::BUTTERFLY_BOB*std::sin(a*Config::BUTTERFLY_BOB_RATE);
-            const Vec3 butterflyPos{center.x+radius*std::cos(a),y,center.z+radius*std::sin(a)};
+                          Config::BUTTERFLY_BOB*bobScale*std::sin(orbit*Config::BUTTERFLY_BOB_RATE);
+            const Vec3 butterflyPos{center.x+radius*std::cos(orbit),y,center.z+radius*std::sin(orbit)};
             if(outsideView(butterflyPos,Config::BUTTERFLY_CULL_RADIUS)) continue;
             const size_t palette=static_cast<size_t>(key)%butterflyPaletteModels_.size();
             const bool rare=settings.rare && (key%Config::RARE_BUTTERFLY_INTERVAL==Config::RARE_BUTTERFLY_OFFSET||(settings.region==1&&i==0));
-            const int model=butterflyPosesReady_ ? butterflyPose(palette,rare,key,time,butterflyPos) : (rare ? mothModel_ : butterflyPaletteModels_[palette]);
+            const int model=butterflyPosesReady_ ? butterflyPose(palette,rare,key,time,butterflyPos,dreamAmount_) : (rare ? mothModel_ : butterflyPaletteModels_[palette]);
             const int clip=rare ? mothClip_ : butterflyPaletteClips_[palette];
-            if (rare) static_cast<void>(tintButterfly(model,rareButterflyColor(time,key),Config::RARE_BUTTERFLY_EMISSION));
+            if (rare) static_cast<void>(tintButterfly(model,dreamButterflyColor(palette,rareButterflyColor(time,key),dreamAmount_),
+                Config::RARE_BUTTERFLY_EMISSION+(Config::Dream::RARE_EMISSION-Config::RARE_BUTTERFLY_EMISSION)*dreamAmount_));
+            else if(!butterflyPosesReady_)
+            {
+                const int color=Config::BUTTERFLY_PALETTES[palette];
+                const Config::RgbF day{((color>>16)&255)/255.f,((color>>8)&255)/255.f,(color&255)/255.f};
+                static_cast<void>(tintButterfly(model,dreamButterflyColor(palette,day,dreamAmount_),Config::BUTTERFLY_EMISSION+
+                    (Config::Dream::EMISSION-Config::BUTTERFLY_EMISSION)*dreamAmount_));
+            }
             check(MV1SetScale(model,VGet(Config::MOTH_SCALE,Config::MOTH_SCALE,Config::MOTH_SCALE)),L"Cỡ bướm vùng");
             check(MV1SetPosition(model,VGet(butterflyPos.x,butterflyPos.y,butterflyPos.z)),L"Vị trí bướm vùng");
-            check(MV1SetRotationXYZ(model,VGet(0,std::atan2(std::sin(a),-std::cos(a)),Config::BUTTERFLY_BANK*std::sin(a))),L"Hướng bướm vùng");
+            check(MV1SetRotationXYZ(model,VGet(0,std::atan2(std::sin(orbit),-std::cos(orbit)),Config::BUTTERFLY_BANK*
+                (1+(Config::Dream::BANK_SCALE-1)*dreamAmount_)*std::sin(orbit))),L"Hướng bướm vùng");
             const float opacity=settings.region==1?1.0f:1-oceanState_.amount;
             check(MV1SetOpacityRate(model,opacity),L"Bướm mờ dần khi vào miền nước");
             check(MV1SetWriteZBuffer(model,opacity>=Config::Ocean::SEA_HIDE_AMOUNT?TRUE:FALSE),L"Độ sâu bướm chuyển miền");
@@ -1516,6 +1658,7 @@ void Render::drawMothRegion(const CloudField& clouds, const Player& player)
                                     phase*Config::BUTTERFLY_ANIMATION_FPS,static_cast<double>(butterflyClipTicks_)));
             if(!butterflyPosesReady_) check(MV1SetAttachAnimTime(model,clip,tick),L"Cánh bướm vùng");
             const int drawn=MV1DrawModel(model);check(drawn,L"Vẽ bướm vùng");if(drawn!=-1) ++butterflyDraws_;
+            if(drawn!=-1)queueDreamGlow(butterflyPos,palette,rare,time,key);
         }
     }
 }
@@ -1552,7 +1695,7 @@ void Render::drawButterflies(const CloudField& clouds, const Vec3& playerPos)
             const float y = center.y + Config::BUTTERFLY_HEIGHT + i * Config::BUTTERFLY_HEIGHT_VARIATION +
                             Config::BUTTERFLY_BOB * std::sin(angle * Config::BUTTERFLY_BOB_RATE);
             if(outsideView({x,y,z},Config::BUTTERFLY_CULL_RADIUS)) continue;
-            if(butterflyPosesReady_) model=butterflyPose(palette,false,cloud.id*Config::BUTTERFLIES_PER_CLOUD+i,time,{x,y,z});
+            if(butterflyPosesReady_) model=butterflyPose(palette,false,cloud.id*Config::BUTTERFLIES_PER_CLOUD+i,time,{x,y,z},dreamAmount_);
             check(MV1SetScale(model,VGet(Config::BUTTERFLY_SCALE,Config::BUTTERFLY_SCALE,Config::BUTTERFLY_SCALE)),L"Cỡ bướm thường");
             const float opacity=devSettings().region==1?1.0f:1-oceanState_.amount;
             check(MV1SetOpacityRate(model,opacity),L"Bướm thường mờ theo miền nước");
@@ -1566,6 +1709,7 @@ void Render::drawButterflies(const CloudField& clouds, const Vec3& playerPos)
             check(MV1SetRotationXYZ(model, VGet(0.0f, yaw, Config::BUTTERFLY_BANK * std::sin(angle))),
                   L"Hướng bay bướm");
             const int drawn=MV1DrawModel(model);check(drawn,L"Vẽ bướm");if(drawn!=-1) ++butterflyDraws_;
+            if(drawn!=-1)queueDreamGlow({x,y,z},palette,false,time,cloud.id*Config::BUTTERFLIES_PER_CLOUD+i);
         }
     }
     check(SetUseLighting(TRUE), L"Khôi phục đèn sau bướm");
@@ -1671,6 +1815,7 @@ bool Render::initSky()
     if(pixelsOk) sky_->sprite=CreateGraphFromBaseImage(&image);
     check(ReleaseBaseImage(&image),L"Dọn ảnh hạt thiên hà tạm");
     if(sky_->sprite==-1) { check(-1,L"Tạo ảnh hạt thiên hà"); return false; }
+    initDreamSprite();
     // Hai kênh chứa hai lát Z liền nhau. GPU nội suy XY bằng một lần đọc texture.
     // Viền lặp một pixel giữ nội suy liên tục mà không đổi chế độ địa chỉ toàn game.
     constexpr int noiseSize=Config::SKY_NOISE_SIZE;
@@ -1856,6 +2001,15 @@ void Render::updateSkyAndLighting(const Vec3& pp, const Camera& camera, double t
     const float sunY=std::sin(angle);
     const float nightRaw=std::clamp(-sunY/0.18f,0.0f,1.0f);
     const float night=nightRaw*nightRaw*(3-2*nightRaw);
+    dreamAmount_=std::clamp(dreamRegionWeight_*night,0.0f,1.0f);
+    auto dreamSky=[&](FLOAT4& value,int color)
+    {
+        const float amount=dreamAmount_*Config::Dream::SKY_BLEND;
+        value.x+=(channel((color>>16)&255)-value.x)*amount;
+        value.y+=(channel((color>>8)&255)-value.y)*amount;
+        value.z+=(channel(color&255)-value.z)*amount;
+    };
+    dreamSky(constants->top,Config::Dream::SKY_TOP);dreamSky(constants->horizon,Config::Dream::SKY_HORIZON);dreamSky(constants->bottom,Config::Dream::SKY_BOTTOM);
     constants->sun={std::cos(angle)*std::sin(Config::SKY_SUN_AZIMUTH),sunY,
                     std::cos(angle)*std::cos(Config::SKY_SUN_AZIMUTH),night};
     constants->weather={static_cast<float>(std::fmod(time,3600)),std::max(0.0f,cp.y)*Config::SKY_ALTITUDE_SCALE,
@@ -1920,6 +2074,12 @@ void Render::updateSkyAndLighting(const Vec3& pp, const Camera& camera, double t
             lerpF(dayW[2] * (0.86f + 0.16f * sunB), nightW[2], night),
             1.0f);
 
+        auto dreamLight=[&](COLOR_F& value,const auto& target)
+        {
+            value.r+=(target[0]-value.r)*dreamAmount_;value.g+=(target[1]-value.g)*dreamAmount_;value.b+=(target[2]-value.b)*dreamAmount_;
+        };
+        dreamLight(light.ambient,Config::Dream::AMBIENT);dreamLight(light.mainDiffuse,Config::Dream::DIFFUSE);
+        dreamLight(light.fillDiffuse,Config::Dream::FILL);dreamLight(light.witchLight,Config::Dream::WITCH_LIGHT);
         check(SetLightDirection(light.lightDir), L"Cập nhật hướng đèn mặt trời/trăng");
         check(SetLightDifColor(light.mainDiffuse), L"Cập nhật màu đèn chính");
         check(SetGlobalAmbientLight(light.ambient), L"Cập nhật ánh sáng bầu trời");
@@ -2484,6 +2644,9 @@ bool Render::drawShaderCloud(size_t variant,const Vec3& position,const SceneEdit
     frame->ocean={oceanState_.amount,oceanVisualTime_,Config::Ocean::CAUSTIC_DAY,Config::Ocean::CAUSTIC_NIGHT};
     frame->crown=vector(Config::CLOUD_SHADER_CROWN);frame->underside=vector(Config::CLOUD_SHADER_UNDERSIDE);
     frame->shape=vector(Config::CLOUD_SHADER_SHAPE);frame->nightTint=vector(Config::CLOUD_SHADER_NIGHT_TINT);
+    frame->nightTint.x+=(Config::Dream::CLOUD_TINT[0]-frame->nightTint.x)*dreamAmount_;
+    frame->nightTint.y+=(Config::Dream::CLOUD_TINT[1]-frame->nightTint.y)*dreamAmount_;
+    frame->nightTint.z+=(Config::Dream::CLOUD_TINT[2]-frame->nightTint.z)*dreamAmount_;
     const float maxShadow = Config::WITCH_SILHOUETTE_DAY_STRENGTH +
         (Config::WITCH_SILHOUETTE_NIGHT_STRENGTH - Config::WITCH_SILHOUETTE_DAY_STRENGTH) * sky->sun.w;
     frame->nightTint.w = (characterStyleActive() && sceneLighting_->silhouetteValid) ?
@@ -3689,7 +3852,8 @@ void Render::drawQuitConfirmMessage()
 
 void Render::applyOceanLighting()
 {
-    sceneFogStart_=Config::FOG_START;sceneFogEnd_=Config::FOG_END;
+    sceneFogStart_=Config::FOG_START+(Config::Dream::FOG_START-Config::FOG_START)*dreamAmount_;
+    sceneFogEnd_=Config::FOG_END+(Config::Dream::FOG_END-Config::FOG_END)*dreamAmount_;
     if(!sceneLighting_)return;const float amount=oceanState_.amount;const float night=sceneLighting_->night;
     if(amount>0)
     {

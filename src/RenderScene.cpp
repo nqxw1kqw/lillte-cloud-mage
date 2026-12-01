@@ -16,6 +16,10 @@
 void Render::drawSceneWorld(const CloudField& clouds,const Camera& camera,bool editorView)
 {
     oceanState_={};oceanFishDraws_=0;sceneFogStart_=Config::FOG_START;sceneFogEnd_=Config::FOG_END;
+    const bool wasDream=dreamAmount_>0;
+    dreamRegionWeight_=0;
+    if(wasDream && sky_)updateSkyAndLighting(camera.target(),camera,effectTime(clouds.renderTime()));
+    dreamAmount_=0;dreamGlowDraws_=0;dreamMoteDraws_=0;dreamWispDraws_=0;
     transparentPass_=false;transparentSurface_=nullptr;syncSceneTextures();
     auto color=[](int value) {return GetColor((value>>16)&255,(value>>8)&255,value&255);};
     check(SetUseVertexShader(-1),L"Shader mặc định của cảnh 3D");check(SetUsePixelShader(-1),L"Màu mặc định của cảnh 3D");

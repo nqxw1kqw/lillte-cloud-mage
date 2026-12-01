@@ -11,8 +11,8 @@ import zipfile
 NS = "http://schemas.microsoft.com/developer/msbuild/2003"
 ET.register_namespace("", NS)
 EXCLUDED_SOURCE = {"EditorApplication.cpp", "EditorApplication.h", "RenderStudio.cpp", "PlaySession.cpp", "PlaySession.h"}
-TAG = "dxlib-gameplay-sfx-20261201"
-PACKAGE_NAME = "MahoutsukaiNoHimitsu-DxLib-JA-SFX-Windows-x64-2026-12-01"
+TAG = "dxlib-dream-night-20261201"
+PACKAGE_NAME = "MahoutsukaiNoHimitsu-DxLib-DreamNight-Windows-x64-2026-12-01"
 
 README = (Path(__file__).resolve().parents[1] / "docs/release-readme-ja.md").read_text(encoding="utf-8")
 
@@ -182,6 +182,7 @@ def package(source, output):
     write(portable / "README.md", README.split("## ソースからビルド")[0] + "\nライセンスとクレジット：CREDITS.mdを参照。\n")
     manifest = {"tag": TAG, "title": "魔法使いの秘密", "platform": "Windows x64", "language": "ja-JP", "font": "Zen Maru Gothic", "butterfly_audio": "ElevenLabs fairy ambience with quiet procedural wind; equal-power crossfade at stair 20", "audio_attribution": "ElevenLabs https://elevenlabs.io (non-commercial Free-plan audio)", "runtime_online_calls": 0, "dxlib": "3.24f", "shark_length": 360, "shark_motion": "smooth random waypoints overhead following player", "journey": {"butterflies_first": 1, "transition_stair": 20, "ocean_last": 40, "debug": "F1 after Start"}, "files": []}
     manifest["gameplay_audio"] = {"cues": ["jump", "double_jump", "cloud_land"], "source": "offline synthesis", "additional_credits": 0}
+    manifest["night_butterfly_style"] = "pastel pearl wings, soft world-space glow, drifting motes and lilac haze; night butterfly region only"
     for path in sorted(portable.rglob("*")):
         if path.is_file():
             manifest["files"].append({"path": path.relative_to(portable).as_posix(), "bytes": path.stat().st_size, "sha256": hashlib.sha256(path.read_bytes()).hexdigest()})

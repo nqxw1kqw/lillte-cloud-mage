@@ -1,7 +1,9 @@
-# Kiểm chứng tiếng nhảy/đáp mây
+# Kiểm chứng miền bướm đêm dreamcore
 
-Debug và Release x64 build thành công, không có cảnh báo trong kết quả MSBuild. **69 nhóm native checks đạt**: [báo cáo](gameplay-sfx-tests/ocean-verification.json). Kiểm tra mới gồm tiếng bật chỉ khi rời mây, nhảy đôi không lặp khi bấm dư, đáp/nảy không lặp mỗi frame, nhảy đệm, âm trong nước, F1, menu và reset không tự phát âm. Kiểm tra tài nguyên gồm WAV đúng độ dài, phát một lần rồi tự dừng, dọn handle và thiếu file không làm game chết.
+Debug và Release x64 build thành công, không có cảnh báo trong kết quả MSBuild. **74 nhóm native checks đạt**: [báo cáo](dream-butterfly-tests/ocean-verification.json). Các kiểm tra mới gồm màu/quầng/hạt/sương ban đêm, độ rõ của mây gần, vùng và giờ, tắt bướm/sương/hậu kỳ, đóng băng và tái sử dụng texture, chuyển sang biển ở bậc 20, không trở lại sau bậc 40 và không lưu màu trong cảnh độc lập.
 
-Các kiểm tra hành trình bướm→biển, cá mập, nhảy đôi/đáp/rơi/checkpoint, fullscreen, font Nhật và tiến trình Debug/Release tiếp tục đạt. Player/Cloud/Camera/Input giữ nguyên byte; DxLib vẫn 3.24f. Tiếng thao tác tổng hợp offline, không dùng credit ElevenLabs.
+[Ảnh đêm](dream-butterfly-tests/dream-night.png), [ảnh trước](dream-butterfly-tests/before-night.png), [ban ngày](dream-butterfly-tests/dream-day-unchanged.png), [chuyển sang biển](dream-butterfly-tests/dream-to-ocean.png), [không hậu kỳ](dream-butterfly-tests/dream-no-post.png). [Sai số ảnh khi đóng băng](dream-butterfly-tests/dream-freeze.json) cho phép tối đa 8 pixel, 3/255 mỗi kênh để bỏ sai số lượng tử GPU; không cập nhật pose hoặc cấp phát texture mới.
 
-[Kiểm tra gói ZIP và EXE sau giải nén](gameplay-sfx-tests/package-verification.json). Gói chỉ có game và tài nguyên runtime; không có key hoặc ứng dụng engine/Studio/Godot. [Ghi chú âm thao tác](gameplay-sfx.md). Kiểm tra tự động không thay thế việc chơi tay toàn bộ 50 bậc.
+Player/Cloud/Camera/Input/Game và các lớp âm thanh giữ nguyên byte so với bản tiếng nhảy trước. Giữ DxLib 3.24f, tiếng Nhật chính thức và toàn bộ kiểm tra hành trình/âm thao tác. Không dùng credit hoặc thêm thư viện.
+
+[Kiểm tra ZIP/EXE sau giải nén](dream-butterfly-tests/package-verification.json). Gói chỉ chứa game và tài nguyên, không có key hay ứng dụng engine/Studio/Godot. Xem [thiết kế và triển khai](dream-butterfly.md). Kiểm tra tự động và ảnh không thay thế chơi tay toàn bộ 50 bậc hoặc đo FPS trên máy khác.
