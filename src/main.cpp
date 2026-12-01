@@ -4,6 +4,7 @@
 #include "DxLib.h"
 #include "Config.h"
 #include "Game.h"
+#include "SceneManager.h"
 
 namespace
 {
@@ -162,12 +163,17 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int)
         }
 
         // Game chứa mảng mây và sao cố định nên đặt trên heap, cấp phát một lần.
-        auto game = std::make_unique<Game>();
-        if (!game->Init())
+
+        SceneManager sceneManager;
+
+        sceneManager.ChangeScene(SceneID::Title);
+
+        //auto game = std::make_unique<Game>();
+       /* if (!sceneManager.Init())
         {
             showError(initErrorText(game->initError()));
             return -1;
-        }
+        }*/
 
         // Biến cục bộ (không phải toàn cục) để chỉ ghi log lỗi ScreenFlip một lần.
         bool flipErrorLogged = false;
@@ -183,12 +189,15 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int)
                 dt = Config::MAX_DT;
             }
 
-            game->Update(dt);
-            if (game->quitRequested())
+            //game->Update(dt);
+            sceneManager.Update(dt);
+            ClearDrawScreen();
+            sceneManager.Draw();
+           /* if (game->quitRequested())
             {
                 break;
             }
-            game->Render();
+            game->Render();*/
             // Một khung lật màn hình lỗi chưa đáng dừng game; ghi log để còn dò nguyên nhân.
             if (ScreenFlip() == -1 && !flipErrorLogged)
             {

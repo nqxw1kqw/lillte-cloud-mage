@@ -28,6 +28,11 @@ public:
     ::Render::InitError initError() const { return initError_; }
     bool quitRequested() const { return quitRequested_; }
 
+    bool IsGameOver() const{return state_ == State::Over;}
+    bool IsGameClear() const{return state_ == State::Won;}
+
+
+
 private:
     void action();
     void step(float dt);

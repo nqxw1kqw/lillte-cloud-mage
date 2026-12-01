@@ -88,6 +88,7 @@
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
+    <ClCompile Include="src\GameScene.cpp" />
     <ClCompile Include="src\main.cpp" />
     <ClCompile Include="src\Game.cpp" />
     <ClCompile Include="src\Player.cpp" />
@@ -95,15 +96,23 @@
     <ClCompile Include="src\Camera.cpp" />
     <ClCompile Include="src\Input.cpp" />
     <ClCompile Include="src\Render.cpp" />
+    <ClCompile Include="src\SceneManager.cpp" />
+    <ClCompile Include="src\TitleScene.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="src\Config.h" />
     <ClInclude Include="src\Game.h" />
+    <ClInclude Include="src\GameScene.h" />
+    <ClInclude Include="src\OptionScene.h" />
     <ClInclude Include="src\Player.h" />
     <ClInclude Include="src\Cloud.h" />
     <ClInclude Include="src\Camera.h" />
     <ClInclude Include="src\Input.h" />
     <ClInclude Include="src\Render.h" />
+    <ClInclude Include="src\Scene.h" />
+    <ClInclude Include="src\SceneBase.h" />
+    <ClInclude Include="src\SceneManager.h" />
+    <ClInclude Include="src\TitleScene.h" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">
