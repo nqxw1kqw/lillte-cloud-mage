@@ -1,0 +1,44 @@
+{
+  "generator": "tools/generate-gameplay-audio.py",
+  "source": "Procedural synthesis; Python standard library only",
+  "external_recordings": false,
+  "api_calls": 0,
+  "files": [
+    {
+      "file": "jump.wav",
+      "seconds": 0.22,
+      "sample_rate": 44100,
+      "channels": 2,
+      "bits": 16,
+      "peak_dbfs": -9.9,
+      "rms_dbfs": -22.21,
+      "first_last_sample": 0,
+      "bytes": 38852,
+      "sha256": "a1d6684167bee2e127702f8e4e1456f43208d6fb8c32e4f72221897cd22b24b7"
+    },
+    {
+      "file": "double-jump.wav",
+      "seconds": 0.28,
+      "sample_rate": 44100,
+      "channels": 2,
+      "bits": 16,
+      "peak_dbfs": -10.75,
+      "rms_dbfs": -23.94,
+      "first_last_sample": 0,
+      "bytes": 49436,
+      "sha256": "7b250f0d53467cf2aa807f57ace37cf459e45564ec5464d2360f51c846749824"
+    },
+    {
+      "file": "cloud-land.wav",
+      "seconds": 0.2,
+      "sample_rate": 44100,
+      "channels": 2,
+      "bits": 16,
+      "peak_dbfs": -8.87,
+      "rms_dbfs": -22.2,
+      "first_last_sample": 0,
+      "bytes": 35324,
+      "sha256": "3e11a81c5146c355c9499ecc793ae19b89ca45c0bdf552cc9973c6304fb54b0d"
+    }
+  ]
+}

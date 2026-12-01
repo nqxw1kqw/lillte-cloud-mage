@@ -29,6 +29,7 @@ bool Game::Init()
     {
         oceanAudio_.load();
         butterflyAudio_.load();
+        gameplayAudio_.load();
     }
     wchar_t skip[2]{};
     if (hasProject_ || (GetEnvironmentVariableW(L"CLOUD_DXLIB_SKIP_INTRO", skip, 2) == 1 && skip[0] == L'1'))
@@ -51,6 +52,7 @@ void Game::Reset()
 {
     oceanAudio_.reset();
     butterflyAudio_.reset();
+    gameplayAudio_.reset();
     environment_.resetJourney(-1);
     world_.stop();
     if(editor_.worldScene())
@@ -218,11 +220,14 @@ void Game::action()
     {
         state_ = State::Play;
     }
+    const Player previousPlayer = player_;
     player_.jump(camera_.worldDirection(input_.moveX(), input_.moveZ()), input_.sprintHeld());
+    gameplayAudio_.observe(previousPlayer, player_, environment_.journeyAmount(), gameplayAudioActive());
 }
 
 void Game::respawnAtCheckpoint()
 {
+    gameplayAudio_.reset();
     clouds_.restoreHazards();
     Vec3 position = clouds_.cloudPosition(checkpointId_);
     float height = 0;
@@ -246,13 +251,21 @@ void Game::respawnAtCheckpoint()
 void Game::Update(float dt)
 {
     updateGameplay(dt);
-    const bool active = worldInitialized_ && !editor_.worldScene() && input_.windowActive() &&
-        !frozen() && !quitRequested_ && !editor_.open() && !developer_.open() && state_ == State::Play &&
-        !(developer_.enabled() && developer_.settings().pause) &&
-        (opening_.stage == ::Render::OpeningStage::Done || opening_.stage == ::Render::OpeningStage::VeilIn);
+    const bool soundActive = gameplayAudioActive();
+    gameplayAudio_.setActive(soundActive);
+    const bool active = soundActive && state_ == State::Play;
     const auto region = active ? EnvironmentRegion::sample(clouds_, player_.position(), player_.seaLevel(),environment_.journeyAmount()) : EnvironmentRegion::State{};
     oceanAudio_.update(dt, region, active);
     butterflyAudio_.update(dt, environment_.journeyAmount(), player_.supportingCloud(), active);
+}
+
+bool Game::gameplayAudioActive() const
+{
+    return worldInitialized_ && !editor_.worldScene() && input_.windowActive() &&
+        !frozen() && !quitRequested_ && !editor_.open() && !developer_.open() &&
+        (state_ == State::Play || state_ == State::Won) &&
+        !(developer_.enabled() && developer_.settings().pause) &&
+        (opening_.stage == ::Render::OpeningStage::Done || opening_.stage == ::Render::OpeningStage::VeilIn);
 }
 
 void Game::updateGameplay(float dt)
@@ -451,6 +464,7 @@ void Game::developerCommand(DeveloperMode::Command command)
     if (!clouds_.supportAt(id, position.x, position.z, height)) return;
     position.y = height;
     if (command == DeveloperMode::Command::Fall) { position.x += Config::CLOUD_HALF_W * 3; position.y = player_.seaLevel() + 3; id = -1; }
+    gameplayAudio_.reset();
     player_.placeForDeveloper(position, id);
     if(id>=0)environment_.resetJourney(id);
     camera_.reset(position);
@@ -479,8 +493,10 @@ void Game::step(float dt)
         player_.grounded() || player_.motion() == Player::Motion::Bounce ? player_.supportingCloud() : -1);
 
     const Vec3 direction = camera_.worldDirection(input_.moveX(), input_.moveZ());
+    const Player previousPlayer = player_;
     player_.update(dt, direction, clouds_, state_ == State::Play, score_, input_.turn(), input_.sprintHeld(),&scenePhysics_);
     environment_.advanceJourney(dt,player_,clouds_);
+    gameplayAudio_.observe(previousPlayer, player_, environment_.journeyAmount(), gameplayAudioActive());
     if (state_ == State::Play && player_.grounded() && Config::isCheckpointStair(player_.supportingCloud() + 1))
     {
         checkpointId_ = std::max(checkpointId_, player_.supportingCloud());

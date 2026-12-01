@@ -1,9 +1,7 @@
-# Kiểm chứng âm ElevenLabs trong game
+# Kiểm chứng tiếng nhảy/đáp mây
 
-Debug và Release x64 build thành công, không có cảnh báo trong kết quả MSBuild. **63 nhóm native checks đạt**: [báo cáo](elevenlabs-butterfly-tests/ocean-verification.json). Kiểm tra gồm âm lượng/công suất chuyển bướm→biển, WAV 10 giây, cursor/pause/resume/reset/reload/dọn handle, hành trình 19→20, biển tới hết 40, F1, nhảy đôi/đáp/rơi/checkpoint và tiến trình Debug/Release nạp xong rồi dừng sạch.
+Debug và Release x64 build thành công, không có cảnh báo trong kết quả MSBuild. **69 nhóm native checks đạt**: [báo cáo](gameplay-sfx-tests/ocean-verification.json). Kiểm tra mới gồm tiếng bật chỉ khi rời mây, nhảy đôi không lặp khi bấm dư, đáp/nảy không lặp mỗi frame, nhảy đệm, âm trong nước, F1, menu và reset không tự phát âm. Kiểm tra tài nguyên gồm WAV đúng độ dài, phát một lần rồi tự dừng, dọn handle và thiếu file không làm game chết.
 
-Đã xử lý mối nối PCM để hai mẫu đầu/cuối trùng nhau. Bản phối kiểm tra từ đúng các file và mức âm runtime không có mẫu vượt biên. Không tạo thêm lượt ElevenLabs khi tích hợp; dùng lại nguồn 100 credit đã có. Nguồn Player/Cloud/Camera/Input không đổi.
+Các kiểm tra hành trình bướm→biển, cá mập, nhảy đôi/đáp/rơi/checkpoint, fullscreen, font Nhật và tiến trình Debug/Release tiếp tục đạt. Player/Cloud/Camera/Input giữ nguyên byte; DxLib vẫn 3.24f. Tiếng thao tác tổng hợp offline, không dùng credit ElevenLabs.
 
-[Kiểm tra ZIP và EXE sau giải nén](elevenlabs-butterfly-tests/package-verification.json). Gói chơi không có API key, mã nguồn/PDB hoặc ứng dụng engine/Studio/Godot. Xem [ghi công ElevenLabs](../assets/sounds/butterfly/ATTRIBUTION.txt) và [ghi chú tích hợp](elevenlabs-butterfly-integration.md).
-
-Kiểm tra tự động không thay thế việc chơi tay toàn bộ 50 bậc.
+[Kiểm tra gói ZIP và EXE sau giải nén](gameplay-sfx-tests/package-verification.json). Gói chỉ có game và tài nguyên runtime; không có key hoặc ứng dụng engine/Studio/Godot. [Ghi chú âm thao tác](gameplay-sfx.md). Kiểm tra tự động không thay thế việc chơi tay toàn bộ 50 bậc.

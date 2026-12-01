@@ -12,6 +12,7 @@
 #include "SceneWorld.h"
 #include "OceanAudio.h"
 #include "ButterflyAudio.h"
+#include "GameplayAudio.h"
 #include "StudioText.h"
 
 // Trạng thái và vòng đời của một ván chơi.
@@ -54,6 +55,7 @@ private:
     int checkpointId_=-1;
     void action();
     void step(float dt);
+    bool gameplayAudioActive() const;
     void developerCommand(DeveloperMode::Command command);
     // Đang tạm dừng (mất focus) hoặc đang hỏi thoát: đóng băng thời gian ván chơi.
     bool frozen() const { return paused_ || confirmQuit_; }
@@ -70,6 +72,7 @@ private:
     ::Render render_;
     OceanAudio oceanAudio_;
     ButterflyAudio butterflyAudio_;
+    GameplayAudio gameplayAudio_;
     EnvironmentRegion environment_;
     SceneWorld world_;
     int worldPointerX_=0,worldPointerY_=0;

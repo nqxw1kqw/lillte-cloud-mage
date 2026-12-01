@@ -1,5 +1,9 @@
 # Âm thanh
 
+Âm thao tác gồm `gameplay/jump.wav` (0,22 giây), `gameplay/double-jump.wav` (0,28 giây) và `gameplay/cloud-land.wav` (0,20 giây), tổng khoảng 121 KiB. Tổng hợp hoàn toàn trên máy bằng `python tools/generate-gameplay-audio.py`, chỉ dùng Python chuẩn, không cần API hoặc credit. Mỗi file là PCM stereo 16-bit 44.1 kHz, đầu/cuối về 0 để tránh tiếng tách.
+
+`GameplayAudio` phát từng tiếng một lần khi nhân vật thực sự bật lên, thực hiện nhảy đôi, hoặc chạm/nảy trên mây. Giữ phím, bấm nhảy lần ba, đứng yên hoặc reset/dịch chuyển thử không tự phát âm. Khi tạm dừng, mất focus, F1/F4 hoặc thua, âm thao tác ngừng và không phát bù khi quay lại; đuôi tiếng đáp ở bậc cuối vẫn được phát hết. Mức âm nằm trong `Config::GameplaySound`; âm nhẹ hơn trong miền nước. Không sửa Player/Cloud/Input/Camera hoặc luật vật lý.
+
 Miền bướm dùng `butterfly/meadow-wind.wav` (gió rất nhẹ, 18 giây) và `butterfly/fairy-garden-elevenlabs.wav` (bản ElevenLabs 10 giây Shin đã chọn), tổng khoảng 4,71 MiB. Bản ElevenLabs được chuyển MP3→PCM stereo 16-bit 44.1 kHz, bỏ DC, xử lý mối nối và cân mức âm bằng `tools/prepare-butterfly-audio.py`; lần xử lý này không gọi API hoặc dùng credit. Giữ nguyên file nguồn đã tạo tốn 100 credit, không tạo lại.
 
 Ghi công và điều kiện dùng tài nguyên ElevenLabs ở `butterfly/ATTRIBUTION.txt`; đây là âm tạo từ gói Free cho bản thử phi thương mại. Không đặt key vào game, tài nguyên, mã nguồn hoặc gói ZIP.

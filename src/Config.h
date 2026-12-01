@@ -531,6 +531,14 @@ namespace Config
         constexpr float FADE_SECONDS = 0.85f;
     }
 
+    namespace GameplaySound
+    {
+        constexpr std::array<const wchar_t*, 3> FILES{{
+            L"assets/sounds/gameplay/jump.wav", L"assets/sounds/gameplay/double-jump.wav", L"assets/sounds/gameplay/cloud-land.wav"}};
+        constexpr std::array<float, 3> VOLUMES{{148, 134, 156}};
+        constexpr float WATER_ATTENUATION = 0.25f;
+    }
+
     constexpr float FULL_TURN = 6.2831853f;
     constexpr float CAMERA_DISTANCE = 14.0f;
     constexpr float CAMERA_LOOK_Y = 2.1f;

@@ -33,6 +33,8 @@
 
 このサンプルのElevenLabs音声はFreeプランで生成した非商用向けの音源です。音声の利用条件とクレジットは `assets/sounds/butterfly/ATTRIBUTION.txt` を参照してください。
 
+ジャンプ、二段ジャンプと雲への着地に、短く柔らかな効果音を追加しました。実際に跳んだときや着地したときだけ鳴り、キーの押しっぱなしや失敗した入力では連続再生しません。効果音はPC上で合成しており、ElevenLabsの追加creditは使っていません。
+
 ## ソースからビルド
 
 Windows、Visual Studio 2022（C++ v143とWindows SDK）、**DxLib 3.24f** が必要です。DxLibを `C:\DxLib` に置くか、`DXLIB_DIR` を設定してください。`Build-DxLib.ps1 -Configuration Release` を実行するか、`MahoutsukaiNoHimitsu.sln` を開いてx64のDebug/Releaseをビルドします。詳細は [ビルド手順](docs/build.md) を参照してください。
