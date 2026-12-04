@@ -2,9 +2,10 @@
 #include <algorithm>
 #include <cmath>
 #include <cwchar>
+#include <cwctype>
 #include "Input.h"
 
-int DeveloperMode::rowCount() const { return tab_==0?12:tab_==1?12:tab_==2?11:4; }
+int DeveloperMode::rowCount() const { return tab_==0?12:tab_==1?12:tab_==2?11:5; }
 DeveloperMode::Row DeveloperMode::row(int index) const
 {
     const Row environment[]={
@@ -34,7 +35,8 @@ DeveloperMode::Row DeveloperMode::row(int index) const
         {L"全画面表示（F11）",Item::Fullscreen,Kind::Toggle},
         {L"FPS優先（3D解像度を下げる）",Item::PreferFps,Kind::Toggle},
         {L"色調補正とブルーム",Item::PostProcess,Kind::Toggle},
-        {L"空と天の川を最適化",Item::OptimizeSky,Kind::Toggle}};
+        {L"空と天の川を最適化",Item::OptimizeSky,Kind::Toggle},
+        {L"動きを控えめにする",Item::ReducedMotion,Kind::Toggle}};
     index=std::clamp(index,0,rowCount()-1);
     return tab_==0?environment[index]:tab_==1?events[index]:tab_==2?testing[index]:display[index];
 }
@@ -52,6 +54,7 @@ float DeveloperMode::value(Item item) const
     DEV_VALUE(Preview,preview);DEV_VALUE(Pause,pause);DEV_VALUE(TimeScale,timeScale);DEV_VALUE(Collisions,collisions);
     DEV_VALUE(Stair,stair);DEV_VALUE(Seed,seed);
     DEV_VALUE(PreferFps,preferFps);DEV_VALUE(PostProcess,postProcess);DEV_VALUE(OptimizeSky,optimizeSky);
+    DEV_VALUE(ReducedMotion,reducedMotion);
 #undef DEV_VALUE
     default:return 0;
     }
@@ -74,12 +77,13 @@ DeveloperMode::Command DeveloperMode::change(Item item,float value)
     DEV_BOOL(Islands,islands);DEV_BOOL(Butterflies,butterflies);DEV_BOOL(Rare,rare);DEV_BOOL(Preview,preview);
     DEV_BOOL(Pause,pause);DEV_BOOL(Collisions,collisions);
     DEV_BOOL(PreferFps,preferFps);DEV_BOOL(PostProcess,postProcess);DEV_BOOL(OptimizeSky,optimizeSky);
+    DEV_BOOL(ReducedMotion,reducedMotion);
     DEV_FLOAT(Clouds,clouds);DEV_FLOAT(NightClouds,nightClouds);DEV_FLOAT(Intensity,intensity);
     DEV_FLOAT(Speed,speed);DEV_FLOAT(Size,size);DEV_FLOAT(Elevation,elevation);DEV_FLOAT(TimeScale,timeScale);
 #undef DEV_BOOL
 #undef DEV_FLOAT
     case Item::Hour: settings_.hour=value;settings_.autoTime=false;break;
-    case Item::Region: settings_.region=(settings_.region+1)%3;break;
+    case Item::Region: settings_.region=(settings_.region+(value<0?2:1))%3;break;
     case Item::FirstStair:settings_.firstStair=static_cast<int>(std::lround(value));settings_.lastStair=std::max(settings_.lastStair,settings_.firstStair);break;
     case Item::LastStair:settings_.lastStair=static_cast<int>(std::lround(value));settings_.firstStair=std::min(settings_.firstStair,settings_.lastStair);break;
     case Item::MothCount:settings_.mothCount=static_cast<int>(std::lround(value));break;
@@ -120,59 +124,108 @@ const wchar_t* DeveloperMode::description() const
     }
 }
 
-DeveloperMode::Command DeveloperMode::update(const Input& input,float dt)
+float DeveloperMode::increment(const Row& current) const
 {
+    switch(current.item)
+    {
+    case Item::Stair:case Item::Seed:case Item::MothCount:case Item::FirstStair:case Item::LastStair:case Item::Elevation:return 1;
+    case Item::Hour:return .25f;
+    case Item::Speed:return .005f;
+    default:return (current.max-current.min)/20;
+    }
+}
+
+DeveloperMode::Command DeveloperMode::update(Input& input,float dt)
+{
+    if(editing_>=0)
+    {
+        const bool closeClicked=input.leftPressed() && input.pointerX()>=Config::DEV_PANEL_X+Config::DEV_PANEL_W-56 &&
+            input.pointerX()<Config::DEV_PANEL_X+Config::DEV_PANEL_W-16 && input.pointerY()>=Config::DEV_PANEL_Y+12 && input.pointerY()<Config::DEV_PANEL_Y+48;
+        if(!input.windowActive() || input.quitPressed() || input.developerPressed() || closeClicked)
+        {
+            input.endTextInput();editing_=-1;entryHandle_=-1;
+            if(input.developerPressed() || closeClicked)open_=false;
+            return Command::None;
+        }
+        if(!input.refreshTextInput()){input.endTextInput();editing_=-1;entryHandle_=-1;return Command::None;}
+        if(input.textState()==1 || (input.uiPressed(Input::UiAction::Activate) && !input.textComposing()))
+        {
+            wchar_t text[Config::Editor::NAME_LENGTH]{};
+            wcsncpy_s(text,input.textValue(),_TRUNCATE);
+            for(auto& character:text)if(character==L',')character=L'.';
+            wchar_t* tail=nullptr;const double number=std::wcstod(text,&tail);
+            const bool converted=tail!=text;
+            while(tail && std::iswspace(*tail))++tail;
+            const auto current=row(editing_);
+            const bool whole=current.item==Item::Stair || current.item==Item::Seed || current.item==Item::MothCount ||
+                current.item==Item::FirstStair || current.item==Item::LastStair;
+            if(!converted || !tail || *tail || !std::isfinite(number) || number<current.min || number>current.max ||
+                (whole && std::floor(number)!=number))
+            {
+                feedback_=L"範囲内の数値を入力してください";
+                input.restartTextInput();return Command::None;
+            }
+            input.endTextInput();editing_=-1;entryHandle_=-1;
+            feedback_=L"数値を適用しました";
+            return change(current.item,static_cast<float>(number));
+        }
+        return Command::None;
+    }
     if(!input.windowActive()){dragging_=-1;return Command::None;}
-    if(input.developerPressed()) { open_=!open_;enabled_=true;dragging_=-1;focus_=0;hover_=-1;return Command::None; }
-    if(open_ && input.quitPressed()) {open_=false;dragging_=-1;return Command::None;}
-    if(enabled_ && input.developerStepPressed()) return Command::Step;
-    if(!open_) return Command::None;
+    if(input.developerPressed()){open_=!open_;enabled_=true;dragging_=-1;focus_=0;hover_=-1;return Command::None;}
+    if(open_ && input.quitPressed()){open_=false;dragging_=-1;return Command::None;}
+    if(enabled_ && input.developerStepPressed())return Command::Step;
+    if(!open_)return Command::None;
     if(input.uiPressed(Input::UiAction::NextTab))
     {
         tab_=(tab_+(input.sprintHeld()?Config::DEV_TAB_COUNT-1:1))%Config::DEV_TAB_COUNT;
         focus_=0;dragging_=-1;hover_=-1;return Command::None;
     }
-    if(input.uiPressed(Input::UiAction::Down)) focus_=(focus_+1)%rowCount();
-    if(input.uiPressed(Input::UiAction::Up)) focus_=(focus_+rowCount()-1)%rowCount();
+    if(input.uiPressed(Input::UiAction::Down))focus_=(focus_+1)%rowCount();
+    if(input.uiPressed(Input::UiAction::Up))focus_=(focus_+rowCount()-1)%rowCount();
     const bool left=input.uiPressed(Input::UiAction::Left),right=input.uiPressed(Input::UiAction::Right);
     if(left || right || input.uiPressed(Input::UiAction::Activate))
     {
         const auto current=row(focus_);feedback_=current.label;
-        if(current.kind==Kind::Button && !input.uiPressed(Input::UiAction::Activate)) return Command::None;
-        if(current.kind!=Kind::Slider) return change(current.item,0);
-        if(left || right)
-        {
-            float step=(current.max-current.min)/20;
-            if(current.item==Item::Stair || current.item==Item::Seed || current.item==Item::MothCount || current.item==Item::FirstStair || current.item==Item::LastStair || current.item==Item::Elevation) step=1;
-            if(current.item==Item::Hour) step=.25f;
-            if(current.item==Item::Speed) step=.005f;
-            return change(current.item,std::clamp(value(current.item)+(right?step:-step),current.min,current.max));
-        }
+        if(current.kind==Kind::Button && !input.uiPressed(Input::UiAction::Activate))return Command::None;
+        if(current.kind!=Kind::Slider)return change(current.item,left?-1.f:0.f);
+        if(left || right)return change(current.item,std::clamp(value(current.item)+(right?increment(current):-increment(current)),current.min,current.max));
+        wchar_t initial[48];swprintf_s(initial,L"%.4g",static_cast<double>(value(current.item)));
+        if(input.beginTextInput(initial)){editing_=focus_;entryHandle_=input.textHandle();}
+        return Command::None;
     }
-    if(settings_.preview) previewOffset_+=std::clamp(dt,0.0f,Config::MAX_DT);
+    if(settings_.preview)previewOffset_+=std::clamp(dt,0.f,Config::MAX_DT);
     const int x=input.pointerX(),y=input.pointerY();
     hover_=(y>=Config::DEV_ROW_Y && y<Config::DEV_ROW_Y+rowCount()*Config::DEV_ROW_H &&
-            x>=Config::DEV_PANEL_X+16 && x<Config::DEV_PANEL_X+Config::DEV_PANEL_W-16)?(y-Config::DEV_ROW_Y)/Config::DEV_ROW_H:-1;
-    if(!input.leftHeld()) dragging_=-1;
+        x>=Config::DEV_PANEL_X+16 && x<Config::DEV_PANEL_X+Config::DEV_PANEL_W-16)?(y-Config::DEV_ROW_Y)/Config::DEV_ROW_H:-1;
+    if(!input.leftHeld())dragging_=-1;
     if(input.leftPressed())
     {
         if(x>=Config::DEV_PANEL_X+Config::DEV_PANEL_W-56 && x<Config::DEV_PANEL_X+Config::DEV_PANEL_W-16 && y>=Config::DEV_PANEL_Y+12 && y<Config::DEV_PANEL_Y+48)
         {open_=false;dragging_=-1;return Command::None;}
         if(y>=Config::DEV_TAB_Y && y<Config::DEV_TAB_Y+Config::DEV_TAB_H && x>=Config::DEV_PANEL_X && x<Config::DEV_PANEL_X+Config::DEV_PANEL_W)
         {tab_=std::clamp((x-Config::DEV_PANEL_X)/(Config::DEV_PANEL_W/Config::DEV_TAB_COUNT),0,Config::DEV_TAB_COUNT-1);focus_=0;dragging_=-1;return Command::None;}
-        const int index=(y-Config::DEV_ROW_Y)/Config::DEV_ROW_H;
-        if(y>=Config::DEV_ROW_Y && index<rowCount() && x>=Config::DEV_PANEL_X && x<Config::DEV_PANEL_X+Config::DEV_PANEL_W)
+        if(hover_>=0)
         {
-            const auto current=row(index);
-            focus_=index;feedback_=current.label;
-            if(current.kind==Kind::Slider) {if(x>=Config::DEV_TRACK_X) dragging_=index;}
-            else return change(current.item,0);
+            const auto current=row(hover_);focus_=hover_;feedback_=current.label;
+            if(current.kind!=Kind::Slider)return change(current.item,0);
+            if(x>=Config::DEV_TRACK_X && x<Config::DEV_TRACK_X+34)
+                return change(current.item,std::max(current.min,value(current.item)-increment(current)));
+            if(x>=Config::DEV_PLUS_X && x<Config::DEV_PLUS_X+34)
+                return change(current.item,std::min(current.max,value(current.item)+increment(current)));
+            if(x>=Config::DEV_VALUE_X && x<Config::DEV_VALUE_X+Config::DEV_VALUE_W)
+            {
+                wchar_t initial[48];swprintf_s(initial,L"%.4g",static_cast<double>(value(current.item)));
+                if(input.beginTextInput(initial)){editing_=hover_;entryHandle_=input.textHandle();}
+                return Command::None;
+            }
+            if(x>=Config::DEV_SLIDER_X && x<=Config::DEV_SLIDER_X+Config::DEV_SLIDER_W)dragging_=hover_;
         }
     }
     if(dragging_>=0 && input.leftHeld())
     {
         const auto current=row(dragging_);
-        const float fraction=std::clamp(static_cast<float>(x-Config::DEV_TRACK_X)/Config::DEV_TRACK_W,0.0f,1.0f);
+        const float fraction=std::clamp(static_cast<float>(x-Config::DEV_SLIDER_X)/Config::DEV_SLIDER_W,0.f,1.f);
         return change(current.item,current.min+(current.max-current.min)*fraction);
     }
     return Command::None;

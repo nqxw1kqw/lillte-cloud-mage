@@ -5,7 +5,7 @@
 #include <cmath>
 #include <windows.h>
 
-bool Display::configure(bool lowVram)
+bool Display::configure(bool lowVram, bool editor)
 {
     if (HMODULE user32 = GetModuleHandleW(L"user32.dll"))
     {
@@ -35,6 +35,20 @@ bool Display::configure(bool lowVram)
     }
     windowWidth_ = std::min(static_cast<int>(std::lround(Config::WINDOW_W * dpiScale)), width_ * 9 / 10);
     windowHeight_ = std::min(static_cast<int>(std::lround(Config::WINDOW_H * dpiScale)), height_ * 85 / 100);
+
+    if (editor)
+    {
+        RECT work{}, frame{};
+        if (!SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0) ||
+            !AdjustWindowRectEx(&frame, WS_OVERLAPPEDWINDOW, FALSE, 0)) return false;
+        const int availableW = work.right - work.left - (frame.right - frame.left);
+        const int availableH = work.bottom - work.top - (frame.bottom - frame.top);
+        const int units = std::min({Config::Studio::WINDOW_WIDTH / 16, Config::Studio::WINDOW_HEIGHT / 9,
+                                    availableW / 16, availableH / 9});
+        if (units <= 0) return false;
+        windowWidth_ = units * 16;
+        windowHeight_ = units * 9;
+    }
 
     // Card tích hợp VRAM thấp dùng MSAA 2x để giữ FPS cao; card rời dùng MSAA 4x và tự hạ nếu driver không hỗ trợ.
     const int targetSamples = lowVram ? Config::MSAA_SAMPLES_LOW_VRAM : Config::MSAA_SAMPLES;

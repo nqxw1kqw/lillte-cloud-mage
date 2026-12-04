@@ -8,6 +8,7 @@
 #include <limits>
 #include <cfloat>
 #include <stdexcept>
+#include <string_view>
 #include <vector>
 #include "ScenePhysics.h"
 #include "FrameEffects.h"
@@ -19,7 +20,7 @@ void Render::drawSceneWorld(const CloudField& clouds,const Camera& camera,bool e
     const bool wasDream=dreamAmount_>0;
     dreamRegionWeight_=0;
     if(wasDream && sky_)updateSkyAndLighting(camera.target(),camera,effectTime(clouds.renderTime()));
-    dreamAmount_=0;dreamGlowDraws_=0;dreamMoteDraws_=0;dreamWispDraws_=0;
+    dreamAmount_=0;dreamGlowDraws_=0;dreamMoteDraws_=0;dreamWispDraws_=0;dreamLandmarkDraws_=0;
     transparentPass_=false;transparentSurface_=nullptr;syncSceneTextures();
     auto color=[](int value) {return GetColor((value>>16)&255,(value>>8)&255,value&255);};
     check(SetUseVertexShader(-1),L"Shader mặc định của cảnh 3D");check(SetUsePixelShader(-1),L"Màu mặc định của cảnh 3D");
@@ -43,12 +44,38 @@ void Render::drawSceneWorld(const CloudField& clouds,const Camera& camera,bool e
     }
     check(SetLightDifColor(GetColorF(1,1,1,1)),L"Ánh sáng nền cảnh độc lập");
     check(SetGlobalAmbientLight(GetColorF(.35f,.35f,.35f,1)),L"Ánh sáng môi trường cảnh độc lập");
-    updateStudioLights(clouds,camera);drawEditorObjects(clouds);drawTransparentWorld(nullptr,clouds,camera);
+    updateStudioLights(clouds,camera);drawEditorObjects(clouds);drawTransparentWorld(nullptr,clouds,camera,false);
     if(editorView && editor_)
     {
-        for(int i=0;i<editor_->count();++i)if(editor_->at(i).type==SceneEditor::Type::Camera && editor_->visible(editor_->at(i)))
+        for(int i=0;i<editor_->count();++i)
         {
+            const auto& object=editor_->at(i);
+            if(object.type!=SceneEditor::Type::Camera && !SceneEditor::sceneMarker(object.type))continue;
+            if(!editor_->visible(object))continue;
             Vec3 p;if(!editor_->position(editor_->at(i),clouds,0,p))continue;
+            if(SceneEditor::sceneMarker(object.type))
+            {
+                auto point=[&](Vec3 local) {
+                    const auto d=editor_->transformVector(object,local);return VGet(p.x+d.x,p.y+d.y,p.z+d.z);
+                };
+                if(object.type==SceneEditor::Type::Portal)
+                {
+                    const auto& half=Config::Editor::PORTAL_HALF;
+                    const auto tint=color(object.portalScene>=0?Config::Studio::ACCENT:Config::Studio::TEXT);
+                    std::array<VECTOR,8> corners{};
+                    for(int j=0;j<8;++j)corners[j]=point({j&1?half[0]:-half[0],j&2?half[1]:-half[1],j&4?half[2]:-half[2]});
+                    for(int j=0;j<8;++j)for(int bit:{1,2,4})if(!(j&bit))
+                        check(DrawLine3D(corners[j],corners[j|bit],tint),L"Vùng kích hoạt cửa");
+                }
+                else
+                {
+                    const auto tint=color(Config::Studio::ACCENT);
+                    check(DrawLine3D(point({-.45f,0,0}),point({.45f,0,0}),tint),L"Điểm đến");
+                    check(DrawLine3D(point({0,0,-.45f}),point({0,0,.45f}),tint),L"Điểm đến");
+                    check(DrawLine3D(point({0,0,0}),point({0,.65f,0}),tint),L"Điểm đến");
+                }
+                continue;
+            }
             std::array<VECTOR,4> corners{};
             for(int corner=0;corner<4;++corner)
             {
@@ -122,8 +149,11 @@ Vec3 Render::studioLightAt(Vec3 position,Vec3 normal) const
     for(const auto& light:studioLights_)if(light.range>0)
     {
         const Vec3 d{light.position.x-position.x,light.position.y-position.y,light.position.z-position.z};
-        const float distance=std::max(.0001f,std::sqrt(d.x*d.x+d.y*d.y+d.z*d.z)),ratio=distance/light.range;
-        const float fade=std::max(0.0f,1-ratio),diffuse=std::max(0.0f,(normal.x*d.x+normal.y*d.y+normal.z*d.z)/distance);
+        const float distanceSquared=d.x*d.x+d.y*d.y+d.z*d.z;
+        const float facing=normal.x*d.x+normal.y*d.y+normal.z*d.z;
+        if(distanceSquared>=light.range*light.range || facing<=0)continue;
+        const float distance=std::max(.0001f,std::sqrt(distanceSquared)),ratio=distance/light.range;
+        const float fade=std::max(0.0f,1-ratio),diffuse=facing/distance;
         const float power=light.power*diffuse*fade*fade/(1+Config::Editor::LIGHT_FALLOFF*ratio*ratio);
         color.x+=light.color.x*power;color.y+=light.color.y*power;color.z+=light.color.z*power;
     }
@@ -149,12 +179,14 @@ void Render::drawStudioHelpers(const CloudField& clouds)
             check(SetUseLighting(TRUE),L"Khôi phục đèn sau camera gameplay");
         }
     }
+    drawArrayPreview(clouds);
     if(!editor_ || editor_->selected()<0)return;
     const int selected=editor_->selected();const auto& object=editor_->at(selected);
     check(SetUseLighting(FALSE),L"Màu khung va chạm/đèn editor");
     check(SetUseZBuffer3D(FALSE),L"Khung va chạm nhìn qua vật thể");
     ScenePhysics physics;physics.bind(*editor_,clouds);ScenePhysics::Box box;
-    if(physics.box(selected,clouds.renderTime(),box))
+    const bool trigger=physics.triggerBox(selected,clouds.renderTime(),box);
+    if(trigger || physics.box(selected,clouds.renderTime(),box))
     {
         std::array<VECTOR,8> points{};
         for(int i=0;i<8;++i)
@@ -163,7 +195,20 @@ void Render::drawStudioHelpers(const CloudField& clouds)
             points[static_cast<size_t>(i)]=VGet(box.center.x+box.axes[0].x*x+box.axes[1].x*y+box.axes[2].x*z,
                 box.center.y+box.axes[0].y*x+box.axes[1].y*y+box.axes[2].y*z,box.center.z+box.axes[0].z*x+box.axes[1].z*y+box.axes[2].z*z);
         }
-        for(int i=0;i<8;++i)for(int bit:{1,2,4})if(!(i&bit))check(DrawLine3D(points[static_cast<size_t>(i)],points[static_cast<size_t>(i|bit)],GetColor(100,235,210)),L"Viền hộp va chạm");
+        const auto color=trigger?GetColor(240,184,88):GetColor(100,235,210);
+        for(int i=0;i<8;++i)for(int bit:{1,2,4})if(!(i&bit))
+            check(DrawLine3D(points[static_cast<size_t>(i)],points[static_cast<size_t>(i|bit)],color),L"Viền hộp va chạm");
+    }
+    ScenePhysics::Capsule capsule;
+    Vec3 feet;
+    if(physics.capsule(selected,capsule) && editor_->visible(object) && editor_->position(object,clouds,clouds.renderTime(),feet))
+    {
+        const auto color=GetColor(100,235,210);
+        const auto bottom=VGet(feet.x,feet.y+capsule.radius,feet.z);
+        const auto top=VGet(feet.x,feet.y+capsule.height-capsule.radius,feet.z);
+        if(capsule.height==2*capsule.radius)
+            check(DrawSphere3D(bottom,capsule.radius,12,color,color,FALSE),L"Viền capsule hình cầu");
+        else check(DrawCapsule3D(bottom,top,capsule.radius,12,color,color,FALSE),L"Viền capsule");
     }
     Vec3 position;
     if(object.light.enabled && editor_->position(object,clouds,clouds.renderTime(),position))
@@ -183,10 +228,10 @@ bool Render::surfacePass(const SceneEditor::Surface& surface) const
     return !transparentPass_ || (&surface==transparentSurface_ && surface.opacity>0);
 }
 
-void Render::drawTransparentWorld(const Player* player,const CloudField& clouds,const Camera& camera)
+void Render::drawTransparentWorld(const Player* player,const CloudField& clouds,const Camera& camera,bool showEnvironmentIslands)
 {
     if(!editor_)return;
-    struct Entry { int index;float depth; };
+    struct Entry { int index;Vec3 position;float depth; };
     std::array<Entry,Config::Editor::MAX_OBJECTS> queue{};int count=0;
     const auto eye=camera.position(),target=camera.target();Vec3 forward{target.x-eye.x,target.y-eye.y,target.z-eye.z};
     const float length=std::sqrt(forward.x*forward.x+forward.y*forward.y+forward.z*forward.z);
@@ -197,29 +242,40 @@ void Render::drawTransparentWorld(const Player* player,const CloudField& clouds,
         const auto& object=editor_->at(i);
         if(!SceneEditor::surfaceAllowed(object.type) || object.surface.alphaMode!=2 || object.surface.opacity<=0 || !editor_->visible(object))continue;
         if(!player && (object.type==SceneEditor::Type::Island || SceneEditor::gameplay(object.type)))continue;
-        if(object.type==SceneEditor::Type::Island && !devSettings().islands)continue;
+        if(object.type==SceneEditor::Type::Island && !showEnvironmentIslands)continue;
         if(object.type==SceneEditor::Type::CourseCloud && (object.anchor<0 || object.anchor>=clouds.count() || !clouds.at(object.anchor).solidAt(clouds.renderTime())))continue;
         Vec3 position;
         if(object.type==SceneEditor::Type::PlayerStart && player)position=player->position();
         else if(!editor_->position(object,clouds,clouds.renderTime(),position))continue;
         Vec3 center{0,Config::Editor::PICK_CENTER_Y[static_cast<size_t>(object.type)],0};
-        if(object.type==SceneEditor::Type::Model)center=studioModels_[static_cast<size_t>(i)].center;
-        const auto offset=editor_->transformVector(object,center);position={position.x+offset.x,position.y+offset.y,position.z+offset.z};
-        if(object.type==SceneEditor::Type::Sea)position={target.x,editor_->seaLevel(),target.z};
-        queue[count++]={i,(position.x-eye.x)*forward.x+(position.y-eye.y)*forward.y+(position.z-eye.z)*forward.z};
+        if(object.type==SceneEditor::Type::Model)
+        {
+            const auto* source=studioModels_[static_cast<size_t>(i)].source;
+            center=source?source->center:Vec3{};
+        }
+        const auto offset=editor_->transformVector(object,center);
+        const Vec3 sortCenter=object.type==SceneEditor::Type::Sea?Vec3{target.x,editor_->seaLevel(),target.z}:
+            Vec3{position.x+offset.x,position.y+offset.y,position.z+offset.z};
+        const float depth=(sortCenter.x-eye.x)*forward.x+(sortCenter.y-eye.y)*forward.y+(sortCenter.z-eye.z)*forward.z;
+        queue[count++]={i,position,depth};
     }
     std::sort(queue.begin(),queue.begin()+count,[](const Entry& a,const Entry& b){return a.depth==b.depth?a.index<b.index:a.depth>b.depth;});
     transparentPass_=true;
     for(int i=0;i<count;++i)
     {
-        const auto& object=editor_->at(queue[i].index);transparentSurface_=&object.surface;
+        const auto& entry=queue[i];
+        const auto& object=editor_->at(entry.index);transparentSurface_=&object.surface;
         switch(object.type)
         {
         case SceneEditor::Type::Island:drawEnvironmentScene(clouds,*player,camera);break;
         case SceneEditor::Type::CourseCloud:drawClouds(clouds,editor_->open()?camera.target():player->position());break;
         case SceneEditor::Type::PlayerStart:drawWitch(*player);break;
         case SceneEditor::Type::Sea:drawSea(editor_->open()?camera.target():player->position(),effectTime(clouds.renderTime()));break;
-        default:drawEditorObjects(clouds);break;
+        default:
+            // Vật đã qua lọc và sắp xếp; dùng lại vị trí đã tính khi đưa vào hàng vẽ.
+            check(SetUseLighting(FALSE),L"Màu đã tính sẵn cho đồ trang trí editor");
+            drawEditorObject(entry.index,entry.position);
+            break;
         }
     }
     transparentPass_=false;transparentSurface_=nullptr;
@@ -305,7 +361,7 @@ void Render::restoreModelAlpha(int model,TextureBinding& binding)
     binding.cutReference=-1;binding.managedMode=0;binding.opacity=-1;
 }
 
-void Render::bindModelTexture(int model,TextureBinding& binding,int graph,const SceneEditor::Surface& surface)
+void Render::bindModelTexture(int model,TextureBinding& binding,int graph,const SceneEditor::Surface& surface,int* sharedSlot)
 {
     if(model<0)return;
     const int desired=surface.alphaMode==2?2:graph>=0 && surface.alphaMode==1?1:0;
@@ -327,8 +383,24 @@ void Render::bindModelTexture(int model,TextureBinding& binding,int graph,const 
     {
         if(binding.slot<0)
         {
-            const int added=MV1AddTextureGraphHandle(model,L"Crow Albedo",graph,desired==2?TRUE:FALSE,DX_TEXADDRESS_WRAP,DX_TEXADDRESS_WRAP,DX_DRAWMODE_BILINEAR);check(added,L"Thêm khe texture riêng");
-            if(added!=-1) {const int count=MV1GetTextureNum(model);check(count>0?0:-1,L"Đọc khe texture vừa thêm");if(count>0)binding.slot=count-1;}
+            // DxLib dùng chung chỉ số khe, còn graph gán vào khe thuộc từng bản sao.
+            if(sharedSlot && *sharedSlot>=0)binding.slot=*sharedSlot;
+            else
+            {
+                const int added=MV1AddTextureGraphHandle(model,L"Crow Albedo",graph,desired==2?TRUE:FALSE,
+                    DX_TEXADDRESS_WRAP,DX_TEXADDRESS_WRAP,DX_DRAWMODE_BILINEAR);
+                check(added,L"Thêm khe texture riêng");
+                if(added!=-1)
+                {
+                    const int count=MV1GetTextureNum(model);
+                    check(count>0?0:-1,L"Đọc khe texture vừa thêm");
+                    if(count>0)
+                    {
+                        binding.slot=count-1;
+                        if(sharedSlot)*sharedSlot=binding.slot;
+                    }
+                }
+            }
         }
         if(binding.slot<0)return;
         if(binding.graph!=graph)
@@ -422,10 +494,10 @@ int Render::textureGraph(const SceneEditor::Surface& surface) const
     return -1;
 }
 
-int Render::polygonTexture(const SceneEditor::Surface& surface) const
+int Render::polygonTexture(int texture)
 {
-    // Hàm vẽ polygon của DxLib cần DX_NONE_GRAPH; -1 chỉ là handle không hợp lệ.
-    const int graph=textureGraph(surface);return graph>=0?graph:static_cast<int>(DX_NONE_GRAPH);
+    // Hàm vẽ polygon của DxLib cần DX_NONE_GRAPH khi không có texture.
+    return texture>=0?texture:static_cast<int>(DX_NONE_GRAPH);
 }
 
 int Render::alphaReference(const SceneEditor::Surface& surface)
@@ -433,10 +505,10 @@ int Render::alphaReference(const SceneEditor::Surface& surface)
     return static_cast<int>(std::clamp(surface.alphaCutoff,0.f,1.f)*Config::Editor::ALPHA_CHANNEL_MAX);
 }
 
-Render::SurfaceAlpha Render::beginSurfaceAlpha(const SceneEditor::Surface& surface,bool shader)
+Render::SurfaceAlpha Render::beginSurfaceAlpha(const SceneEditor::Surface& surface,int texture,bool shader)
 {
     SurfaceAlpha state;state.transparent=surface.alphaMode==2;
-    if(!state.transparent && (surface.alphaMode!=1 || textureGraph(surface)<0))return state;
+    if(!state.transparent && (surface.alphaMode!=1 || texture<0))return state;
     check(GetDrawAlphaTest(&state.mode,&state.reference),L"Giữ trạng thái cắt alpha");
     check(GetDrawBlendMode(&state.blend,&state.blendParam),L"Giữ trạng thái hòa trộn");state.active=true;
     if(state.transparent)
@@ -461,17 +533,17 @@ void Render::endSurfaceAlpha(const SurfaceAlpha& state)
     if(state.transparent)check(SetWriteZBuffer3D(transparentPass_?FALSE:TRUE),L"Khôi phục ghi độ sâu bề mặt");
 }
 
-void Render::drawSurfacePolygons(const void* vertices,int count,const SceneEditor::Surface& surface,const wchar_t* label)
+void Render::drawSurfacePolygons(const void* vertices,int count,const SceneEditor::Surface& surface,int texture,const wchar_t* label)
 {
-    const auto state=beginSurfaceAlpha(surface);
-    check(DrawPolygon3D(static_cast<const VERTEX3D*>(vertices),count,polygonTexture(surface),state.transparent?TRUE:FALSE),label);
+    const auto state=beginSurfaceAlpha(surface,texture);
+    check(DrawPolygon3D(static_cast<const VERTEX3D*>(vertices),count,polygonTexture(texture),state.transparent?TRUE:FALSE),label);
     endSurfaceAlpha(state);
 }
 
-void Render::drawSurfaceIndexed(const void* vertices,int vertexCount,const unsigned short* indices,int count,const SceneEditor::Surface& surface,const wchar_t* label)
+void Render::drawSurfaceIndexed(const void* vertices,int vertexCount,const unsigned short* indices,int count,const SceneEditor::Surface& surface,int texture,const wchar_t* label)
 {
-    const auto state=beginSurfaceAlpha(surface);
-    check(DrawPolygonIndexed3D(static_cast<const VERTEX3D*>(vertices),vertexCount,indices,count,polygonTexture(surface),state.transparent?TRUE:FALSE),label);
+    const auto state=beginSurfaceAlpha(surface,texture);
+    check(DrawPolygonIndexed3D(static_cast<const VERTEX3D*>(vertices),vertexCount,indices,count,polygonTexture(texture),state.transparent?TRUE:FALSE),label);
     endSurfaceAlpha(state);
 }
 
@@ -491,49 +563,156 @@ void Render::clearStudioModels()
         if(model.handle>=0)check(MV1DeleteModel(model.handle),L"Dọn model của cảnh editor");
         model=StudioModel{};
     }
+    for(const auto& entry:studioModelSources_)
+        if(entry.second.handle>=0)check(MV1DeleteModel(entry.second.handle),L"Dọn model nguồn của cảnh");
+    studioModelSources_.clear();
     clearSceneTextures();
     studioRevision_=0;
+    studioAnimationTime_=0;
+}
+
+void Render::advanceStudioAnimations(float dt)
+{
+    studioAnimationTime_+=std::clamp(dt,0.0f,Config::MAX_DT);
+}
+
+void Render::restartStudioAnimations()
+{
+    studioAnimationTime_=0;
+    for(auto& model:studioModels_)if(model.handle>=0)resetStudioModelPose(model);
+}
+
+int Render::studioModelClipCount(int index)
+{
+    if(!editor_ || index<0 || index>=editor_->count())return 0;
+    syncStudioModels();
+    const auto* model=studioModels_[static_cast<size_t>(index)].source;
+    return model?static_cast<int>(model->clips.size()):0;
+}
+
+const wchar_t* Render::studioModelClipName(int index,int clip) const
+{
+    if(index<0 || index>=static_cast<int>(studioModels_.size()) || clip<0)return nullptr;
+    const auto* source=studioModels_[static_cast<size_t>(index)].source;
+    if(!source || static_cast<size_t>(clip)>=source->clips.size())return nullptr;
+    return source->clips[static_cast<size_t>(clip)].name.c_str();
 }
 
 void Render::syncStudioModels()
 {
     if(!editor_ || studioRevision_==editor_->revision())return;
-    studioRevision_=editor_->revision();
+    for(auto& entry:studioModelSources_)entry.second.used=false;
+
+    // Một đường dẫn trong cảnh chỉ cần chuẩn hóa một lần mỗi khi scene đổi.
+    std::map<std::wstring_view,StudioModelSource*> resolved;
     for(size_t i=0;i<studioModels_.size();++i)
     {
-        auto& cached=studioModels_[i];std::filesystem::path file;
+        auto& cached=studioModels_[i];
+        StudioModelSource* source=nullptr;
         if(i<static_cast<size_t>(editor_->count()) && editor_->at(static_cast<int>(i)).type==SceneEditor::Type::Model)
-            file=editor_->modelFile(editor_->at(static_cast<int>(i)));
-        if(cached.file==file)continue;
-        if(cached.handle>=0)check(MV1DeleteModel(cached.handle),L"Thay model của cảnh");
-        cached=StudioModel{};cached.file=file;if(file.empty())continue;
-        cached.handle=MV1LoadModel(file.c_str());check(cached.handle,L"Nạp model dự án");
-        if(cached.handle<0)continue;
-        const int materials=MV1GetMaterialNum(cached.handle);check(materials,L"Số vật liệu model dự án");
-        if(materials>=0)for(int material=0;material<materials;++material)
         {
-            const auto color=MV1GetMaterialEmiColor(cached.handle,material);
-            cached.emissions.push_back({color.r,color.g,color.b,color.a});
-        }
-        if(MV1SetupReferenceMesh(cached.handle,-1,TRUE)==-1) {check(-1,L"Đọc khung bao model");continue;}
-        const auto mesh=MV1GetReferenceMesh(cached.handle,-1,TRUE);
-        if(mesh.Vertexs && mesh.VertexNum>0)
-        {
-            Vec3 minimum{FLT_MAX,FLT_MAX,FLT_MAX},maximum{-FLT_MAX,-FLT_MAX,-FLT_MAX};
-            for(int vertex=0;vertex<mesh.VertexNum;++vertex)
+            const auto& object=editor_->at(static_cast<int>(i));
+            auto [path,first]=resolved.try_emplace(object.model.data(),nullptr);
+            if(first)
             {
-                const auto p=mesh.Vertexs[vertex].Position;
-                minimum={std::min(minimum.x,p.x),std::min(minimum.y,p.y),std::min(minimum.z,p.z)};
-                maximum={std::max(maximum.x,p.x),std::max(maximum.y,p.y),std::max(maximum.z,p.z)};
+                const auto file=editor_->modelFile(object);
+                if(!file.empty())
+                {
+                    auto [entry,newSource]=studioModelSources_.try_emplace(file);
+                    path->second=&entry->second;
+                    if(newSource)loadStudioModelSource(entry->second,file);
+                }
             }
-            const float extent=std::max({maximum.x-minimum.x,maximum.y-minimum.y,maximum.z-minimum.z});
-            cached.scale=extent>0?Config::Editor::MODEL_HEIGHT/extent:1;
-            cached.origin={(minimum.x+maximum.x)*.5f,minimum.y,(minimum.z+maximum.z)*.5f};
-            cached.half={(maximum.x-minimum.x)*cached.scale*.5f,(maximum.y-minimum.y)*cached.scale*.5f,(maximum.z-minimum.z)*cached.scale*.5f};
-            cached.center={0,cached.half.y,0};
+            source=path->second;
+            if(source)source->used=true;
         }
-        check(MV1TerminateReferenceMesh(cached.handle,-1,TRUE),L"Dọn khung bao model");
+        if(cached.source==source && (cached.handle>=0 || !source || source->handle<0))continue;
+        if(cached.handle>=0)check(MV1DeleteModel(cached.handle),L"Thay model của cảnh");
+        cached=StudioModel{};
+        cached.source=source;
+        if(source && source->handle>=0)
+        {
+            cached.handle=MV1DuplicateModel(source->handle);
+            check(cached.handle,L"Tạo bản sao dùng chung dữ liệu model");
+        }
     }
+    for(auto entry=studioModelSources_.begin();entry!=studioModelSources_.end();)
+    {
+        if(entry->second.used){++entry;continue;}
+        if(entry->second.handle>=0)check(MV1DeleteModel(entry->second.handle),L"Dọn model nguồn không còn được dùng");
+        entry=studioModelSources_.erase(entry);
+    }
+    studioRevision_=editor_->revision();
+}
+
+void Render::loadStudioModelSource(StudioModelSource& source,const std::filesystem::path& file)
+{
+    source.handle=MV1LoadModel(file.c_str());
+    check(source.handle,L"Nạp model dự án");
+    if(source.handle<0)return;
+    if(MV1SearchFrame(source.handle,Config::Studio::GLB_ANIMATION_ROOT)>=0)
+    {
+        const int count=MV1GetAnimNum(source.handle);
+        check(count,L"Đọc số clip model GLB");
+        if(count>0 && count<=Config::Editor::MAX_MODEL_ANIMATIONS)
+        {
+            source.clips.reserve(count);
+            for(int i=0;i<count;++i)
+            {
+                const wchar_t* name=MV1GetAnimName(source.handle,i);
+                const float ticks=MV1GetAnimTotalTime(source.handle,i);
+                if(!name || !std::isfinite(ticks) || ticks<=0)
+                {
+                    check(-1,L"Đọc tên và thời lượng clip model GLB");source.clips.clear();break;
+                }
+                source.clips.push_back({name,ticks});
+            }
+        }
+    }
+    const int materials=MV1GetMaterialNum(source.handle);
+    check(materials,L"Số vật liệu model dự án");
+    if(materials>0)source.emissions.reserve(static_cast<size_t>(materials));
+    for(int material=0;material<materials;++material)
+    {
+        const auto color=MV1GetMaterialEmiColor(source.handle,material);
+        source.emissions.push_back({color.r,color.g,color.b,color.a});
+    }
+    const int setup=MV1SetupReferenceMesh(source.handle,-1,TRUE);
+    check(setup,L"Đọc khung bao model");
+    if(setup==-1)return;
+    const auto mesh=MV1GetReferenceMesh(source.handle,-1,TRUE);
+    if(mesh.Vertexs && mesh.VertexNum>0)
+    {
+        Vec3 minimum{FLT_MAX,FLT_MAX,FLT_MAX},maximum{-FLT_MAX,-FLT_MAX,-FLT_MAX};
+        bool finite=true;
+        for(int vertex=0;vertex<mesh.VertexNum;++vertex)
+        {
+            const auto p=mesh.Vertexs[vertex].Position;
+            if(!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z))
+            {
+                finite=false;
+                break;
+            }
+            minimum={std::min(minimum.x,p.x),std::min(minimum.y,p.y),std::min(minimum.z,p.z)};
+            maximum={std::max(maximum.x,p.x),std::max(maximum.y,p.y),std::max(maximum.z,p.z)};
+        }
+        if(finite)
+        {
+            const Vec3 size{maximum.x-minimum.x,maximum.y-minimum.y,maximum.z-minimum.z};
+            const float extent=std::max({size.x,size.y,size.z});
+            source.scale=extent>0?Config::Editor::MODEL_HEIGHT/extent:1;
+            source.origin={(minimum.x+maximum.x)*.5f,minimum.y,(minimum.z+maximum.z)*.5f};
+            source.half={size.x*source.scale*.5f,size.y*source.scale*.5f,size.z*source.scale*.5f};
+            source.center={0,source.half.y,0};
+            source.meshHalf={size.x*.5f,size.y*.5f,size.z*.5f};
+            const float radius=std::hypot(source.half.x,source.half.y*2,source.half.z);
+            const float originMagnitude=std::max({std::abs(source.origin.x),std::abs(source.origin.y),std::abs(source.origin.z)});
+            // Điểm neo nằm ở đáy model. Tính cả sai số nếu hình gốc có gốc tọa độ xa.
+            source.clipRoundoff=originMagnitude*(source.scale*(16*FLT_EPSILON));
+            if(std::isfinite(radius) && std::isfinite(source.clipRoundoff))source.clipRadius=radius;
+        }
+    }
+    check(MV1TerminateReferenceMesh(source.handle,-1,TRUE),L"Dọn khung bao model");
 }
 
 bool Render::validateSceneModels()
@@ -551,18 +730,204 @@ bool Render::fitSelectedCollider(SceneEditor& scene)
     if(type==SceneEditor::Type::Cube)return scene.fitCollider({1,1,1},{});
     if(type!=SceneEditor::Type::Model)return false;
     syncStudioModels();const auto& model=studioModels_[static_cast<size_t>(scene.selected())];
-    return model.handle>=0 && scene.fitCollider(model.half,model.center);
+    return model.handle>=0 && scene.fitCollider(model.source->half,model.source->center);
 }
 
-void Render::drawStudioModel(int index,const CloudField& clouds)
+bool Render::outsideModelView(unsigned planes,const Vec3& pivot,const Vec3& half,
+                              const std::array<Vec3,3>& axes,float padding) const
 {
-    const auto& model=studioModels_[static_cast<size_t>(index)];if(model.handle<0)return;
-    const auto& object=editor_->at(index);Vec3 position;
-    if(!editor_->position(object,clouds,clouds.renderTime(),position) || outsideView(position,editor_->radius(object)*2))return;
-    const auto x=editor_->transformVector(object,{model.scale,0,0});
-    const auto y=editor_->transformVector(object,{0,model.scale,0});
-    const auto z=editor_->transformVector(object,{0,0,model.scale});
-    const auto base=editor_->transformVector(object,{-model.origin.x*model.scale,-model.origin.y*model.scale,-model.origin.z*model.scale});
+    // Kiểm tra hộp xoay chỉ trên các mặt phẳng chạm khung bao thô.
+    for(size_t i=0;i<viewPlanes_.size();++i)
+    {
+        if(!(planes&(1u<<i)))continue;
+        const auto& plane=viewPlanes_[i];
+        const auto project=[&](const Vec3& v){return plane[0]*v.x+plane[1]*v.y+plane[2]*v.z;};
+        const float halfHeight=project(axes[1])*half.y;
+        const float distance=project(pivot)+plane[3]+halfHeight;
+        const float extent=std::abs(project(axes[0]))*half.x+std::abs(halfHeight)+std::abs(project(axes[2]))*half.z;
+        const float margin=padding*(std::abs(plane[0])+std::abs(plane[1])+std::abs(plane[2]));
+        if(distance < -(extent+margin))return true;
+    }
+    return false;
+}
+
+void Render::resetStudioModelPose(StudioModel& model)
+{
+    if(model.attachment>=0)check(MV1DetachAnim(model.handle,model.attachment),L"Dừng clip GLB");
+    for(auto& fade:model.fading)if(fade.attachment>=0)
+    {
+        check(MV1DetachAnim(model.handle,fade.attachment),L"Dừng clip đã hòa trộn");
+        fade={};
+    }
+    model.animation=model.attachment=-1;
+    model.animationLoop=true;
+    model.animationStart=model.motionStart=studioAnimationTime_;
+    model.blendDuration=0;
+    model.motion=model.playbackState=SceneEditor::AnimationState::None;
+    model.landings=0;
+    model.landUntil=0;
+}
+
+int Render::resolveAnimatorClip(StudioModel& model,const SceneEditor::Object& object,
+    const SceneEditor::AnimationMotion& motion,SceneEditor::AnimationState& state,bool& loop) const
+{
+    using State=SceneEditor::AnimationState;
+    const auto& clips=model.source->clips;
+    const auto valid=[&](int clip){return clip>=0 && static_cast<size_t>(clip)<clips.size();};
+    const int preview=valid(object.modelAnimation)?object.modelAnimation:-1;
+    if(!object.animator.enabled || motion.state==State::None)
+    {
+        model.motion=State::None;
+        model.landings=motion.landings;
+        model.landUntil=0;
+        return preview;
+    }
+    const auto bound=[&](State state)
+    {
+        const int clip=object.animator.clips[static_cast<size_t>(state)];
+        return valid(clip)?clip:-1;
+    };
+    const auto length=[&](int clip){return static_cast<double>(clips[static_cast<size_t>(clip)].ticks)/Config::Editor::MODEL_ANIMATION_HZ;};
+    if(model.motion!=motion.state)
+    {
+        model.motion=motion.state;
+        model.motionStart=studioAnimationTime_;
+    }
+    const bool grounded=SceneEditor::groundedAnimation(motion.state);
+    const int landing=bound(State::Land);
+    if(!grounded)model.landUntil=0;
+    if(model.landings!=motion.landings)
+    {
+        if(motion.landings<model.landings)model.landUntil=0;
+        else if(grounded && landing>=0)model.landUntil=studioAnimationTime_+length(landing);
+        model.landings=motion.landings;
+    }
+    state=motion.state;
+    if(grounded && landing>=0 && studioAnimationTime_<model.landUntil)state=State::Land;
+    if(state==State::Jump && bound(State::Fly)>=0)
+    {
+        const int jump=bound(State::Jump);
+        if(jump<0 || studioAnimationTime_-model.motionStart>=length(jump))state=State::Fly;
+    }
+    const int mapped=bound(state);
+    if(mapped>=0)
+    {
+        loop=state!=State::Jump && state!=State::Land;
+        return mapped;
+    }
+    state=State::None;
+    const int idle=bound(State::Idle);
+    return idle>=0?idle:preview;
+}
+
+void Render::switchStudioModelClip(StudioModel& model,int clip,bool loop,float blend)
+{
+    const float progress=model.blendDuration>0
+        ? static_cast<float>(std::clamp((studioAnimationTime_-model.animationStart)/model.blendDuration,0.0,1.0))
+        : 1.f;
+    const int next=clip>=0?MV1AttachAnim(model.handle,clip):-1;
+    if(clip>=0)check(next,L"Gắn clip GLB");
+    if(next<0)blend=0;
+    for(auto& fade:model.fading)if(fade.attachment>=0)
+    {
+        fade.weight*=1-progress;
+        if(!blend || fade.weight<=0)
+        {
+            check(MV1DetachAnim(model.handle,fade.attachment),L"Dọn clip hòa trộn");
+            fade={};
+        }
+    }
+    bool blending=false;
+    if(model.attachment>=0)
+    {
+        if(blend>0 && progress>0)
+        {
+            auto slot=std::find_if(model.fading.begin(),model.fading.end(),[](const auto& fade){return fade.attachment<0;});
+            if(slot==model.fading.end())
+            {
+                slot=std::min_element(model.fading.begin(),model.fading.end(),[](const auto& a,const auto& b){return a.weight<b.weight;});
+                check(MV1DetachAnim(model.handle,slot->attachment),L"Dọn clip hòa trộn có trọng số thấp nhất");
+            }
+            *slot={model.animation,model.attachment,model.animationStart,progress,model.animationLoop};
+        }
+        else check(MV1DetachAnim(model.handle,model.attachment),L"Dừng clip GLB trước");
+        blending=std::any_of(model.fading.begin(),model.fading.end(),[](const auto& fade){return fade.attachment>=0;});
+    }
+    model.blendDuration=blending?blend:0;
+    model.animation=clip;
+    model.attachment=next;
+    model.animationLoop=loop;
+    model.animationStart=studioAnimationTime_;
+}
+
+void Render::updateStudioModelPose(StudioModel& model,const SceneEditor::Object& object,const SceneEditor::AnimationMotion& motion)
+{
+    if(model.source->clips.empty())return;
+    if(model.animationOwner!=object.editorId)
+    {
+        resetStudioModelPose(model);
+        model.animationOwner=object.editorId;
+    }
+    bool loop=true;
+    auto state=SceneEditor::AnimationState::None;
+    const int clip=resolveAnimatorClip(model,object,motion,state,loop);
+    if(model.animation!=clip || model.animationLoop!=loop || (!loop && model.playbackState!=state))
+        switchStudioModelClip(model,clip,loop,object.animator.enabled && motion.state!=SceneEditor::AnimationState::None?object.animator.blend:0.f);
+    model.playbackState=state;
+    if(model.attachment<0)return;
+
+    const auto applyTime=[&](int attachment,int index,double start,bool cycle)
+    {
+        const double duration=model.source->clips[static_cast<size_t>(index)].ticks;
+        const double ticks=(studioAnimationTime_-start)*Config::Editor::MODEL_ANIMATION_HZ;
+        const double frame=cycle?std::fmod(ticks,duration):std::min(ticks,duration);
+        check(MV1SetAttachAnimTime(model.handle,attachment,static_cast<float>(frame)),L"Cập nhật pose model GLB");
+    };
+    applyTime(model.attachment,clip,model.animationStart,loop);
+    if(model.blendDuration<=0)return;
+    const float progress=static_cast<float>(std::clamp((studioAnimationTime_-model.animationStart)/model.blendDuration,0.0,1.0));
+    float total=progress;
+    for(const auto& fade:model.fading)if(fade.attachment>=0)total+=fade.weight*(1-progress);
+    check(MV1SetAttachAnimBlendRate(model.handle,model.attachment,total>0?progress/total:1),L"Hòa clip GLB mới");
+    for(auto& fade:model.fading)if(fade.attachment>=0)
+    {
+        if(progress>=1)
+        {
+            check(MV1DetachAnim(model.handle,fade.attachment),L"Dọn clip đã chuyển xong");
+            fade={};
+        }
+        else
+        {
+            applyTime(fade.attachment,fade.clip,fade.start,fade.loop);
+            check(MV1SetAttachAnimBlendRate(model.handle,fade.attachment,total>0?fade.weight*(1-progress)/total:0),L"Hòa clip GLB trước");
+        }
+    }
+    if(progress>=1)model.blendDuration=0;
+}
+
+void Render::drawStudioModel(int index,const Vec3& position)
+{
+    auto& model=studioModels_[static_cast<size_t>(index)];if(model.handle<0)return;
+    auto& source=*model.source;
+    const auto& object=editor_->at(index);
+    updateStudioModelPose(model,object,editor_->animationMotion(index));
+    unsigned edgePlanes=0;
+    float padding=0;
+    // Pose có thể vượt khung bao tĩnh, đặc biệt khi clip dịch chuyển xương gốc.
+    if(model.attachment<0 && source.clipRadius>0)
+    {
+        const float scale=editor_->worldScale(object);
+        const float distanceFromOrigin=std::max({std::abs(position.x),std::abs(position.y),std::abs(position.z)});
+        padding=Config::Editor::MODEL_CLIP_PADDING+source.clipRoundoff*scale+distanceFromOrigin*(16*FLT_EPSILON);
+        if(outsideView(position,source.clipRadius*scale+padding,&edgePlanes))return;
+    }
+    const std::array axes{
+        editor_->transformVector(object,{source.scale,0,0}),
+        editor_->transformVector(object,{0,source.scale,0}),
+        editor_->transformVector(object,{0,0,source.scale})};
+    if(edgePlanes && outsideModelView(edgePlanes,position,source.meshHalf,axes,padding))return;
+    const auto& [x,y,z]=axes;
+    const auto base=editor_->transformVector(object,{-source.origin.x*source.scale,-source.origin.y*source.scale,-source.origin.z*source.scale});
     MATRIX matrix=MGetIdent();
     matrix.m[0][0]=x.x;matrix.m[0][1]=x.y;matrix.m[0][2]=x.z;
     matrix.m[1][0]=y.x;matrix.m[1][1]=y.y;matrix.m[1][2]=y.z;
@@ -572,78 +937,17 @@ void Render::drawStudioModel(int index,const CloudField& clouds)
     check(MV1SetUseZBuffer(model.handle,TRUE),L"Độ sâu model dự án");
     check(MV1SetWriteZBuffer(model.handle,object.surface.alphaMode==2?FALSE:TRUE),L"Ghi độ sâu model dự án");
     const auto& surface=object.surface;
-    bindModelTexture(model.handle,studioModels_[static_cast<size_t>(index)].texture,textureGraph(surface),surface);
+    bindModelTexture(model.handle,model.texture,textureGraph(surface),surface,&source.overrideSlot);
     const float brightness=surface.shader==1?1+surface.emission:1;
     check(MV1SetDifColorScale(model.handle,GetColorF(surface.tint.x*brightness,surface.tint.y*brightness,surface.tint.z*brightness,1)),L"Màu vật liệu model dự án");
-    for(size_t i=0;i<model.emissions.size();++i)
+    for(size_t i=0;i<source.emissions.size();++i)
     {
-        const auto& old=model.emissions[i];
+        const auto& old=source.emissions[i];
         check(MV1SetMaterialEmiColor(model.handle,static_cast<int>(i),GetColorF(old[0]+surface.tint.x*surface.emission,old[1]+surface.tint.y*surface.emission,old[2]+surface.tint.z*surface.emission,old[3])),L"Phát sáng model dự án");
     }
     check(SetUseLighting(surface.shader==0?TRUE:FALSE),L"Chế độ ánh sáng model dự án");
     check(MV1DrawModel(model.handle),L"Vẽ model dự án");
     check(SetUseLighting(FALSE),L"Khôi phục màu đồ trang trí");
-}
-
-bool Render::importStudioModel(const std::filesystem::path& source,const std::filesystem::path& projectRoot,std::filesystem::path& relative)
-{
-    int handle=-1;
-    try
-    {
-        studioImportError_=L"Không đọc được định dạng model";
-        const auto absolute=std::filesystem::absolute(source);
-        handle=MV1LoadModel(absolute.c_str());if(handle<0) {check(handle,L"Đọc model nhập");return false;}
-        const int textures=MV1GetTextureNum(handle);if(textures<0)throw std::runtime_error("textures");
-        studioImportError_=L"Không tạo được thư mục nhập tài nguyên";
-        const auto imported=projectRoot/L"assets/models/imported";std::filesystem::create_directories(imported);
-        std::filesystem::path folder;
-        for(unsigned suffix=1;;++suffix)
-        {
-            folder=imported/(absolute.stem().wstring()+L"-"+std::to_wstring(suffix));
-            if(std::filesystem::create_directory(folder))break;
-        }
-        for(int i=0;i<textures;++i)for(bool alpha:{false,true})
-        {
-            const wchar_t* raw=alpha?MV1GetTextureAlphaFilePath(handle,i):MV1GetTextureColorFilePath(handle,i);
-            if(!raw || !raw[0])continue;
-            studioImportError_=L"Thiếu texture mà model tham chiếu";
-            auto original=std::filesystem::path(raw);if(original.is_relative())original=absolute.parent_path()/original;
-            if(!std::filesystem::is_regular_file(original))throw std::runtime_error("texture missing");
-            const auto target=std::filesystem::relative(original,absolute.parent_path());
-            studioImportError_=L"Texture phải nằm trong thư mục model hoặc thư mục con";
-            if(!EngineProject::relativePath(target))throw std::runtime_error("texture outside package");
-            studioImportError_=L"Không sao chép được texture";
-            std::filesystem::create_directories((folder/target).parent_path());
-            if(!std::filesystem::exists(folder/target))std::filesystem::copy_file(original,folder/target);
-        }
-        // DxLib ghi đường dẫn texture tương đối theo nơi đã nạp model.
-        // Nạp bản sao ở đích trước khi xuất để gói không trỏ về máy nguồn.
-        const auto copied=folder/(L"source-"+absolute.filename().wstring());std::filesystem::copy_file(absolute,copied);
-        check(MV1DeleteModel(handle),L"Dọn model nguồn sau sao chép");handle=-1;
-        handle=MV1LoadModel(copied.c_str());if(handle<0)throw std::runtime_error("copied model failed");
-        const auto destination=folder/(absolute.stem().wstring()+L".mv1");
-        studioImportError_=L"Không ghi được model MV1";
-        const int saved=MV1SaveModelToMV1File(handle,destination.c_str());check(saved,L"Đóng gói model MV1");
-        check(MV1DeleteModel(handle),L"Dọn model sau nhập");handle=-1;
-        if(saved!=0)return false;
-        studioImportError_=L"Texture của model vẫn trỏ ra ngoài gói tài nguyên";
-        handle=MV1LoadModel(destination.c_str());if(handle<0)throw std::runtime_error("package reload failed");
-        const int savedTextures=MV1GetTextureNum(handle);if(savedTextures<0)throw std::runtime_error("package textures");
-        for(int i=0;i<savedTextures;++i)for(bool alpha:{false,true})
-        {
-            const wchar_t* raw=alpha?MV1GetTextureAlphaFilePath(handle,i):MV1GetTextureColorFilePath(handle,i);
-            if(!raw || !raw[0])continue;
-            const auto path=std::filesystem::path(raw);
-            if(!EngineProject::relativePath(path) || !std::filesystem::is_regular_file(folder/path))
-                throw std::runtime_error("package texture outside folder");
-        }
-        check(MV1DeleteModel(handle),L"Dọn model kiểm tra gói");handle=-1;
-        relative=std::filesystem::relative(destination,projectRoot);return true;
-    }
-    catch(const std::exception&)
-    {
-        if(handle>=0)check(MV1DeleteModel(handle),L"Dọn model nhập lỗi");return false;
-    }
 }
 
 void Render::updateEditorGizmo(SceneEditor& scene,const CloudField& clouds,const Camera& camera) const
@@ -653,7 +957,9 @@ void Render::updateEditorGizmo(SceneEditor& scene,const CloudField& clouds,const
     if(!scene.externalUi() || !scene.open() || scene.tool()==SceneEditor::Tool::Select || scene.selected()<0 ||
         !scene.visible(scene.at(scene.selected())) || renderHeight_<=0 || uiScale_<=0)
         {scene.setGizmo(gizmo);return;}
-    if(!scene.position(scene.at(scene.selected()),clouds,clouds.renderTime(),gizmo.origin)) {scene.setGizmo(gizmo);return;}
+    const bool hasPivot=scene.usesGroupPivot()?scene.groupPivot(clouds,gizmo.origin):
+        scene.position(scene.at(scene.selected()),clouds,clouds.renderTime(),gizmo.origin);
+    if(!hasPivot){scene.setGizmo(gizmo);return;}
     gizmo.tool=scene.tool();gizmo.pivot=gizmo.origin;
     const auto& object=scene.at(scene.selected());
     if(object.type==SceneEditor::Type::FollowCamera || (SceneEditor::gameplay(object.type) && scene.tool()!=SceneEditor::Tool::Move)) {scene.setGizmo(gizmo);return;}
@@ -674,7 +980,7 @@ void Render::updateEditorGizmo(SceneEditor& scene,const CloudField& clouds,const
     if(scene.tool()==SceneEditor::Tool::Collider)
     {
         scene.setGizmo({});SceneEditor::ColliderGizmo collider;
-        if(!scene.componentAllowed() || !object.collider.enabled)return;
+        if(!scene.componentAllowed() || !object.collider.enabled || object.collider.kind==SceneEditor::ColliderKind::Capsule)return;
         const auto localCenter=scene.transformVector(object,object.collider.center);
         collider.center={gizmo.pivot.x+localCenter.x,gizmo.pivot.y+localCenter.y,gizmo.pivot.z+localCenter.z};
         if(!project(collider.center,collider.screenCenter) || !Config::Studio::VIEWPORT.contains(static_cast<int>(collider.screenCenter.x),static_cast<int>(collider.screenCenter.y)))return;

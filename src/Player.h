@@ -64,12 +64,15 @@ public:
     bool canDoubleJump() const;
     bool grounded() const { return grounded_; }
     int supportingCloud() const { return supportId_; }
+    int courseCloud() const { return courseId_; }
+    bool springFlight() const { return springFlight_; }
+    bool followsPlatform() const { return grounded_ || bounces_>0 || ferryHop_; }
     Motion motion() const { return motion_; }
     float motionTime() const { return motionTime_; }
 
 private:
     void walk(float dt, const Vec3& direction, float turn, const CloudField& clouds,const ScenePhysics* physics);
-    void land(const Cloud& c, const Vec3& point, float impact, int& score);
+    void land(const CloudField& clouds, const Cloud& c, const Vec3& point, float impact, int& score);
     void landSurface(int id,const Vec3& point,float impact,int& score);
     void setMotion(Motion motion);
     void updateMotion(float dt);
@@ -92,7 +95,8 @@ private:
     int bounces_ = 0;
     int jumpsUsed_ = 0;
     bool sprintHeld_ = false;
-    int supportId_ = 0;
+    int supportId_ = 0, courseId_ = 0;
+    bool springFlight_ = false, ferryHop_ = false;
     bool grounded_ = true;
     bool atSea_ = false;
     Motion motion_ = Motion::Idle;

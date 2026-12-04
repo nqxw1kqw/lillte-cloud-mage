@@ -6,7 +6,7 @@
 
 namespace
 {
-    struct Constants {FLOAT4 forward,right,up,eyeTime,lower,upper,options,moon;};
+    struct Constants {FLOAT4 forward,right,up,eyeTime,lower,upper,options,light;};
     static_assert(sizeof(Constants)==128,"Bo dem nuoc phai khop 8 float4");
     bool oceanResult(int value,const wchar_t* operation){if(value==-1){static_cast<void>(ErrorLogAdd(L"Lỗi miền đại dương: "));static_cast<void>(ErrorLogAdd(operation));static_cast<void>(ErrorLogAdd(L"\n"));}return value!=-1;}
 }
@@ -83,7 +83,10 @@ bool OceanRender::screen(int shader,const EnvironmentRegion::State& state,const 
     const auto eye=camera.position(),target=camera.target();const auto forward=VNorm(VGet(target.x-eye.x,target.y-eye.y,target.z-eye.z)),right=VNorm(VCross(VGet(0,1,0),forward)),up=VCross(forward,right);
     data->forward={forward.x,forward.y,forward.z,std::tan(Config::CAMERA_FOV_DEG*Config::FULL_TURN/720)};data->right={right.x,right.y,right.z,static_cast<float>(width)/height};data->up={up.x,up.y,up.z,0};
     data->eyeTime={eye.x,eye.y,eye.z,static_cast<float>(std::fmod(time,3600))};data->lower={state.minimum.x,state.minimum.y,state.minimum.z,state.amount};data->upper={state.maximum.x,state.maximum.y,state.maximum.z,night};data->options={state.darkness,Config::Ocean::VEIL_DAY,Config::Ocean::VEIL_NIGHT,0};
-    const auto moon=EnvironmentRegion::moonDirection(hour);data->moon={moon.x,moon.y,moon.z,night*Config::Ocean::MOON_SHAFT_STRENGTH};
+    const auto moon = EnvironmentRegion::moonDirection(hour), sun = EnvironmentRegion::moonDirection(hour + 12);
+    const float day = 1 - night;
+    data->light = {day * sun.x + night * moon.x, day * sun.y + night * moon.y, day * sun.z + night * moon.z,
+                   day * Config::Ocean::SUN_SHAFT_STRENGTH + night * Config::Ocean::MOON_SHAFT_STRENGTH};
     const float uv[6][2]={{0,0},{1,0},{0,1},{0,1},{1,0},{1,1}};std::array<VERTEX2DSHADER,6> quad{};
     for(size_t i=0;i<quad.size();++i){quad[i].pos=VGet(uv[i][0]*width,uv[i][1]*height,0);quad[i].rhw=1;quad[i].dif=GetColorU8(255,255,255,255);quad[i].u=uv[i][0];quad[i].v=uv[i][1];}
     bool success=ok(SetUseZBufferFlag(FALSE)) && ok(SetWriteZBufferFlag(FALSE)) && ok(SetDrawBlendMode(DX_BLENDMODE_ALPHA,255)) && ok(SetUseVertexShader(-1)) && ok(SetUsePixelShader(shader)) && ok(UpdateShaderConstantBuffer(constants_)) && ok(SetShaderConstantBuffer(constants_,DX_SHADERTYPE_PIXEL,Config::Ocean::CONSTANT_SLOT));

@@ -67,7 +67,8 @@ void GameplayAudio::observe(const Player& before, const Player& after, float oce
     const bool landed = !before.grounded() && after.grounded() && after.motion() == Player::Motion::Land;
     const bool bounced = !before.grounded() && after.motion() == Player::Motion::Bounce &&
         (before.motion() != Player::Motion::Bounce || after.motionTime() < before.motionTime());
-    if (landed || bounced) play(Cue::Land, oceanAmount);
+    const bool launched=after.springFlight() && (!before.springFlight() || before.courseCloud()!=after.courseCloud());
+    if (landed || bounced || launched) play(Cue::Land, oceanAmount);
     else if (before.grounded() && !after.grounded() && after.motion() == Player::Motion::Jump)
         play(Cue::Jump, oceanAmount);
     else if (before.canDoubleJump() && !after.canDoubleJump() && !after.grounded() && after.motion() == Player::Motion::Fly)

@@ -4,7 +4,7 @@
 class Display
 {
 public:
-    bool configure(bool lowVram = false);
+    bool configure(bool lowVram = false, bool editor = false);
     bool toggle();
     bool fullscreen() const;
     int width() const { return width_; }

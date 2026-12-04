@@ -7,6 +7,7 @@
 bool Game::Init()
 {
     gameText_.setJapanese(true);
+    gameText_.load(Config::Ui::LANGUAGE_FILE);
     scenePhysics_.bind(editor_,clouds_);
     if(hasProject_)
     {
@@ -19,7 +20,7 @@ bool Game::Init()
     if(!world_.validate(editor_)) {startupError_=world_.error();return false;}
     if(editor_.worldScene())world_.capture(editor_);
     render_.setEditor(&editor_);
-    render_.setGameJapanese(true);
+    render_.setGameJapanese(gameText_.japanese());
     initError_ = render_.init(clouds_, true,editor_.worldScene());
     if (initError_ != ::Render::InitError::None)
     {
@@ -32,7 +33,7 @@ bool Game::Init()
         gameplayAudio_.load();
     }
     wchar_t skip[2]{};
-    if (hasProject_ || (GetEnvironmentVariableW(L"CLOUD_DXLIB_SKIP_INTRO", skip, 2) == 1 && skip[0] == L'1'))
+    if (skipOpening_ || (GetEnvironmentVariableW(L"CLOUD_DXLIB_SKIP_INTRO", skip, 2) == 1 && skip[0] == L'1'))
     {
         skipOpening_=true;
         opening_.stage = ::Render::OpeningStage::VeilOut;
@@ -50,6 +51,7 @@ bool Game::Init()
 
 void Game::Reset()
 {
+    render_.restartStudioAnimations();
     oceanAudio_.reset();
     butterflyAudio_.reset();
     gameplayAudio_.reset();
@@ -57,8 +59,15 @@ void Game::Reset()
     world_.stop();
     if(editor_.worldScene())
     {
+        worldTransitionError_=nullptr;
+        const bool returning=static_cast<bool>(activeWorld_);
+        activeWorld_.reset();render_.setEditor(&editor_);activeWorldScene_.reset();activeWorldIndex_=0;
         startupError_=L"";paused_=false;quitRequested_=false;
         world_.restore(editor_);camera_.reset({});camera_.setEditorView(true);
+        if(editor_.spawnPoint(0)>=0 && !world_.placePlayer(editor_,clouds_,0))
+        {startupError_=L"開始地点 0 にプレイヤーを配置できません。";quitRequested_=true;return;}
+        if(returning && (!render_.validateSceneModels() || !render_.validateSceneTextures()))
+        {startupError_=L"開始シーンの素材を読み込めません。";quitRequested_=true;return;}
         if(!world_.start(editor_,clouds_,input_)) {startupError_=world_.error();quitRequested_=true;}
         world_.camera(camera_);state_=State::Play;return;
     }
@@ -77,12 +86,17 @@ void Game::Reset()
     }
     checkpointId_ = -1;
     environment_.resetJourney(player_.supportingCloud());
+    tutorialElapsed_=player_.courseCloud()<Config::MOTH_CLOUD_ID?0.f:Config::Tutorial::INTRO_SECONDS;
+    tutorialLesson_=player_.courseCloud()<Config::REST_ISLAND_ID?Config::Tutorial::Lesson::Controls:Config::Tutorial::Lesson::None;
+    tutorialLessonElapsed_=0;tutorialSeen_=0;tutorialPending_=0;
+    dreamWelcomeShown_=player_.courseCloud()>=Config::REST_ISLAND_ID;
+    dreamWelcomeElapsed_=Config::Tutorial::WELCOME_SECONDS;
     landingMarker_ = LandingMarker{};
     overTicks_ = 0;
     physicsTime_ = 0.0;
     renderAlpha_ = 1.0f;
     paused_ = false;
-    confirmQuit_ = false;
+    pauseMenuOpen_ = false;
     state_ = opening_.stage == ::Render::OpeningStage::Done ? State::Play : State::Ready;
     if(!world_.start(editor_,clouds_,input_)) {startupError_=world_.error();quitRequested_=true;}
 }
@@ -91,7 +105,7 @@ void Game::enterGameFromOpening()
 {
     state_ = State::Play;
     paused_ = false;
-    confirmQuit_ = false;
+    pauseMenuOpen_ = false;
     physicsTime_ = 0.0;
     renderAlpha_ = 1.0f;
     player_.snapInterpolation();
@@ -110,13 +124,29 @@ void Game::activateOpeningItem(int item)
         opening_.hover = -1;
     }
     else if (item == 1) quitRequested_ = true;
-    else if (item == 2) opening_.reducedMotion = !opening_.reducedMotion;
+}
+
+bool Game::updateLanguage()
+{
+    if(editor_.open() || editor_.worldScene() || input_.textActive() || !input_.windowActive() || !input_.leftPressed())return false;
+    if(opening_.stage!=::Render::OpeningStage::Title)return false;
+    using namespace Config::Ui;
+    const int x=input_.pointerX(),y=input_.pointerY();
+    if(y<LANGUAGE_Y || y>=LANGUAGE_Y+LANGUAGE_H)return false;
+    const int slot=(x-LANGUAGE_X)/(LANGUAGE_W+8);
+    if(x<LANGUAGE_X || slot>1 || x>=LANGUAGE_X+slot*(LANGUAGE_W+8)+LANGUAGE_W)return false;
+    gameText_.setJapanese(slot==0);
+    render_.setGameJapanese(gameText_.japanese());
+    if(!gameText_.save(LANGUAGE_FILE))OutputDebugStringW(L"Không lưu được ngôn ngữ của game.\n");
+    input_.suppressGameplay();input_.releaseMouse();physicsTime_=0;
+    return true;
 }
 
 void Game::updateOpening(float dt)
 {
     using Stage = ::Render::OpeningStage;
     input_.update(false);
+    if(updateLanguage())return;
     if (input_.fullscreenPressed())
     {
         input_.suppressGameplay();
@@ -129,8 +159,16 @@ void Game::updateOpening(float dt)
         return;
     }
 
+    advanceOpening(dt);
+}
+
+void Game::advanceOpening(float dt)
+{
+    using Stage = ::Render::OpeningStage;
+    if(!input_.windowActive())return;
+
     const float clampedDt = std::clamp(dt, 0.0f, Config::MAX_DT);
-    if (!opening_.reducedMotion)
+    if (!developer_.settings().reducedMotion)
     {
         opening_.clock += clampedDt;
     }
@@ -151,10 +189,6 @@ void Game::updateOpening(float dt)
         else if (inside(Config::Opening::BTN_X, Config::Opening::QUIT_BTN_Y, Config::Opening::BTN_W, Config::Opening::QUIT_BTN_H))
         {
             opening_.hover = 1;
-        }
-        else if (inside(Config::Opening::BTN_X, Config::Opening::MOTION_BTN_Y, Config::Opening::BTN_W, Config::Opening::MOTION_BTN_H))
-        {
-            opening_.hover = 2;
         }
 
         const bool next = input_.uiPressed(Input::UiAction::Down) ||
@@ -185,7 +219,8 @@ void Game::updateOpening(float dt)
     {
         if (skipRequested)
         {
-            opening_.stage = Stage::VeilOut;
+            opening_.stage = input_.quitPressed()?Stage::VeilOut:
+                opening_.stage==Stage::Logo?Stage::GameTitle:Stage::Story;
             opening_.elapsed = 0.0f;
             return;
         }
@@ -198,8 +233,20 @@ void Game::updateOpening(float dt)
     }
     else if (opening_.stage == Stage::GameTitle && opening_.elapsed >= Config::Opening::GAME_TITLE_SECONDS)
     {
-        opening_.stage = Stage::VeilOut;
+        opening_.stage = Stage::Story;
         opening_.elapsed = 0.0f;
+    }
+    else if(opening_.stage==Stage::Story)
+    {
+        if(input_.quitPressed())opening_.elapsed=Config::Opening::STORY_SECONDS;
+        else if(skipRequested)
+        {
+            const int panel=Config::Opening::storyIndex(opening_.elapsed);
+            if(opening_.elapsed-Config::Opening::storyStart(panel)>Config::Opening::SKIP_GUARD_SECONDS)
+                opening_.elapsed=Config::Opening::storyStart(panel+1);
+        }
+        if(opening_.elapsed>=Config::Opening::STORY_SECONDS)
+        {opening_.stage=Stage::VeilOut;opening_.elapsed=0;input_.suppressGameplay();}
     }
     else if (opening_.stage == Stage::VeilOut && worldInitialized_ && opening_.elapsed >= Config::Opening::VEIL_OUT_SECONDS)
     {
@@ -237,12 +284,15 @@ void Game::respawnAtCheckpoint()
     environment_.resetJourney(checkpointId_);
     clouds_.snapInterpolation();
     camera_.reset(position);
+    tutorialElapsed_=Config::Tutorial::INTRO_SECONDS;
+    tutorialLesson_=Config::Tutorial::Lesson::None;tutorialPending_=0;
+    dreamWelcomeElapsed_=Config::Tutorial::WELCOME_SECONDS;
     landingMarker_ = {};
     physicsTime_ = 0;
     renderAlpha_ = 1.0f;
     overTicks_ = 0;
     paused_ = false;
-    confirmQuit_ = false;
+    pauseMenuOpen_ = false;
     state_ = State::Play;
     input_.suppressGameplay();
     input_.releaseMouse();
@@ -251,21 +301,131 @@ void Game::respawnAtCheckpoint()
 void Game::Update(float dt)
 {
     updateGameplay(dt);
+    if(worldInitialized_ && !paused_ && !pauseMenuOpen_ && !quitRequested_ &&
+        (editor_.worldScene() || state_==State::Play))
+        render_.advanceStudioAnimations(dt);
     const bool soundActive = gameplayAudioActive();
     gameplayAudio_.setActive(soundActive);
     const bool active = soundActive && state_ == State::Play;
-    const auto region = active ? EnvironmentRegion::sample(clouds_, player_.position(), player_.seaLevel(),environment_.journeyAmount()) : EnvironmentRegion::State{};
-    oceanAudio_.update(dt, region, active);
-    butterflyAudio_.update(dt, environment_.journeyAmount(), player_.supportingCloud(), active);
+    auto region = active ? EnvironmentRegion::sample(clouds_, player_.position(), player_.seaLevel(),environment_.journeyAmount()) : EnvironmentRegion::State{};
+    environment_.applyEncounter(region,clouds_,clouds_.time());
+    oceanAudio_.update(dt, region, clouds_.time(), camera_.worldDirection(1, 0), active);
+    butterflyAudio_.update(dt, 1-environment_.dreamAmount(), Config::MOTH_CLOUD_ID, active);
 }
 
 bool Game::gameplayAudioActive() const
 {
     return worldInitialized_ && !editor_.worldScene() && input_.windowActive() &&
-        !frozen() && !quitRequested_ && !editor_.open() && !developer_.open() &&
+        !frozen() && !input_.controlHeld() && !quitRequested_ && !editor_.open() && !developer_.open() &&
         (state_ == State::Play || state_ == State::Won) &&
         !(developer_.enabled() && developer_.settings().pause) &&
         (opening_.stage == ::Render::OpeningStage::Done || opening_.stage == ::Render::OpeningStage::VeilIn);
+}
+
+void Game::updatePauseMenu()
+{
+    using namespace Config::PauseMenu;
+    if(!input_.windowActive())return;
+
+    if(input_.quitPressed())
+    {
+        pauseMenuOpen_=!pauseMenuOpen_;
+        if(pauseMenuOpen_)
+        {
+            pauseMenuFocus_=0;
+            pauseMenuHover_=-1;
+            physicsTime_=0;
+            renderAlpha_=1;
+            player_.snapInterpolation();
+            clouds_.snapInterpolation();
+        }
+        input_.suppressGameplay();
+        input_.releaseMouse();
+        return;
+    }
+
+    const int x=input_.pointerX(), y=input_.pointerY();
+    pauseMenuHover_=-1;
+    if(x>=X+BUTTON_INSET && x<X+WIDTH-BUTTON_INSET)
+    {
+        for(int item=0;item<ITEM_COUNT;++item)
+            if(y>=buttonTop(item) && y<buttonTop(item)+BUTTON_HEIGHT)pauseMenuHover_=item;
+    }
+
+    using Action=Input::UiAction;
+    const bool tab=input_.uiPressed(Action::NextTab);
+    if(input_.uiPressed(Action::Up) || (tab && input_.sprintHeld()))
+        pauseMenuFocus_=(pauseMenuFocus_+ITEM_COUNT-1)%ITEM_COUNT;
+    else if(input_.uiPressed(Action::Down) || tab)
+        pauseMenuFocus_=(pauseMenuFocus_+1)%ITEM_COUNT;
+
+    int selection=-1;
+    if(input_.leftPressed())selection=pauseMenuHover_;
+    else if(input_.uiPressed(Action::Activate) || input_.spacePressed())selection=pauseMenuFocus_;
+    if(selection>=0)
+    {
+        pauseMenuOpen_=false;
+        if(selection==1)
+        {
+            opening_={};
+            Reset();
+        }
+        else if(selection==2)quitRequested_=true;
+    }
+    input_.suppressGameplay();
+}
+
+bool Game::enterWorldScene(SceneWorld::Transition destination)
+{
+    worldTransitionError_=L"移動先のシーンまたは到着地点を確認してください。";
+    if(!hasProject_)return false;
+    const auto file=project_.sceneFile(destination.scene);
+    if(file.empty())return false;
+    auto scene=std::make_unique<SceneEditor>();
+    scene->setAssetRoot(project_.root());
+    auto world=std::make_unique<SceneWorld>();
+    if(!scene->load(file) || !scene->worldScene() || !world->validate(*scene) ||
+       !world->placePlayer(*scene,clouds_,destination.spawn))return false;
+
+    // Thử tài nguyên và hành vi trước khi hủy cảnh đang chạy.
+    auto* previous=activeWorldScene_?activeWorldScene_.get():&editor_;
+    render_.setEditor(scene.get());
+    if(!render_.validateSceneModels() || !render_.validateSceneTextures() || !world->start(*scene,clouds_,input_))
+    {
+        render_.setEditor(previous);
+        worldTransitionError_=L"移動先の素材や動作を読み込めません。";
+        return false;
+    }
+
+    world_.stop();
+    activeWorld_=std::move(world);
+    activeWorldScene_=std::move(scene);
+    activeWorldIndex_=destination.scene;
+    worldTransitionError_=nullptr;
+    startupError_=L"";
+    worldOrbiting_=false;
+    camera_.reset({});
+    camera_.setEditorView(true);
+    activeWorld_->camera(camera_);
+    return true;
+}
+
+void Game::updateWorld(float dt)
+{
+    auto& current=activeWorld_?*activeWorld_:world_;
+    const bool followed=camera_.thirdPerson();
+    if(followed)camera_.orbitThirdPerson(input_.mouseDx(),input_.mouseDy());
+    SceneWorld::Transition destination;
+    if(!current.update(dt,&destination,&camera_)) {startupError_=current.error();paused_=true;return;}
+    if(destination.scene>=0 && enterWorldScene(destination))return;
+    if(!current.camera(camera_,dt))
+    {
+        if(followed){camera_.setEditorView(true);input_.releaseMouse();}
+        else if(input_.rightHeld() && worldOrbiting_)camera_.orbit(static_cast<float>(input_.pointerX()-worldPointerX_),static_cast<float>(input_.pointerY()-worldPointerY_));
+        auto target=camera_.target();const auto direction=camera_.worldDirection(input_.editorMoveX(),input_.editorMoveZ());
+        const float step=Config::Editor::CAMERA_SPEED*std::clamp(dt,0.0f,Config::MAX_DT);
+        target.x+=direction.x*step;target.y+=input_.editorMoveY()*step;target.z+=direction.z*step;camera_.update(dt,target);
+    }
 }
 
 void Game::updateGameplay(float dt)
@@ -287,21 +447,17 @@ void Game::updateGameplay(float dt)
     if(!worldInitialized_ && editor_.worldScene())return;
     if(editor_.worldScene())
     {
-        input_.update(false);
+        input_.update(false,camera_.thirdPerson());
         if(input_.quitPressed() || input_.windowCloseRequested()) {quitRequested_=true;return;}
         if(input_.fullscreenPressed()) {fullscreenRequested_=true;return;}
-        if(input_.restartPressed()) {Reset();return;}
-        if(input_.windowActive() && !paused_)
+        if(input_.restartPressed())
         {
-            if(!world_.update(dt)) {startupError_=world_.error();paused_=true;}
-            if(!world_.camera(camera_))
-            {
-                if(input_.rightHeld() && worldOrbiting_)camera_.orbit(static_cast<float>(input_.pointerX()-worldPointerX_),static_cast<float>(input_.pointerY()-worldPointerY_));
-                auto target=camera_.target();const auto direction=camera_.worldDirection(input_.editorMoveX(),input_.editorMoveZ());
-                const float step=Config::Editor::CAMERA_SPEED*std::clamp(dt,0.0f,Config::MAX_DT);
-                target.x+=direction.x*step;target.y+=input_.editorMoveY()*step;target.z+=direction.z*step;camera_.update(dt,target);
-            }
+            auto& current=activeWorld_?*activeWorld_:world_;
+            if(current.respawnAtCheckpoint(&camera_))render_.restartStudioAnimations();
+            else Reset();
+            return;
         }
+        if(input_.windowActive() && !paused_)updateWorld(dt);
         worldOrbiting_=input_.rightHeld();worldPointerX_=input_.pointerX();worldPointerY_=input_.pointerY();
         return;
     }
@@ -321,7 +477,7 @@ void Game::updateGameplay(float dt)
         }
     }
 
-    input_.update(!editor_.open() && !developer_.open() && !confirmQuit_ && state_ != State::Over && state_ != State::Won);
+    input_.update(!editor_.open() && !developer_.open() && !pauseMenuOpen_ && state_ != State::Over && state_ != State::Won);
     paused_ = state_ != State::Over && state_ != State::Won && !input_.windowActive();
     if (input_.cloudShaderPressed()) render_.toggleCloudShader();
     if (input_.characterStylePressed()) render_.toggleCharacterStyle();
@@ -332,8 +488,13 @@ void Game::updateGameplay(float dt)
         fullscreenRequested_ = true;
         return;
     }
+    if(pauseMenuOpen_ || (input_.quitPressed() && !editor_.open() && !developer_.open()))
+    {
+        updatePauseMenu();
+        return;
+    }
     const bool wasEditorOpen=editor_.open();
-    if(input_.windowActive() && !developer_.open() && !confirmQuit_ && input_.editorPressed(Input::EditorAction::Toggle))
+    if(input_.windowActive() && !developer_.open() && input_.editorPressed(Input::EditorAction::Toggle))
         editor_.toggle(player_.interpolated(renderAlpha_).position(),editorCamera_);
     if(editor_.open())
     {
@@ -367,30 +528,13 @@ void Game::updateGameplay(float dt)
         return;
     }
 
-    if (input_.quitPressed())
-    {
-        if (state_ == State::Play && !confirmQuit_)
-        {
-            confirmQuit_ = true;
-            input_.releaseMouse();
-        }
-        else
-        {
-            quitRequested_ = true;
-            input_.releaseMouse();
-            return;
-        }
-    }
-    else if (confirmQuit_ && input_.actionPressed())
-    {
-        // Cú bấm để chơi tiếp chỉ đóng hộp hỏi, không tính là nhảy.
-        confirmQuit_ = false;
-        return;
-    }
-
     if (frozen())
     {
         return;
+    }
+    if(input_.controlHeld())
+    {
+        input_.suppressGameplay();physicsTime_=0;return;
     }
     if (input_.restartPressed())
     {
@@ -401,6 +545,14 @@ void Game::updateGameplay(float dt)
     if (developer_.enabled() && developer_.settings().pause)
     {
         input_.releaseMouse();
+        return;
+    }
+    if(state_==State::Play && player_.courseCloud()<Config::MOTH_CLOUD_ID &&
+       tutorialElapsed_<Config::Tutorial::INTRO_SECONDS)
+    {
+        tutorialElapsed_+=std::clamp(dt,0.f,Config::MAX_DT);
+        physicsTime_=0;
+        input_.suppressGameplay();
         return;
     }
     camera_.orbit(input_.mouseDx(), input_.mouseDy());
@@ -422,7 +574,7 @@ void Game::updateGameplay(float dt)
     }
     renderAlpha_ = std::clamp(static_cast<float>(physicsTime_ / Config::PHYSICS_DT), 0.0f, 1.0f);
 
-    landingMarker_.visible = state_ != State::Over && state_ != State::Won &&
+    landingMarker_.visible = Config::LANDING_MARKER_ENABLED && state_ != State::Over && state_ != State::Won &&
         player_.predictLanding(camera_.worldDirection(input_.moveX(), input_.moveZ()), clouds_, landingMarker_,&scenePhysics_);
     camera_.update(dt, player_.interpolated(renderAlpha_).position());
 }
@@ -433,7 +585,7 @@ void Game::developerCommand(DeveloperMode::Command command)
     if (command == DeveloperMode::Command::Fullscreen) { fullscreenRequested_ = true; return; }
     if (command == DeveloperMode::Command::Step)
     {
-        if (!paused_ && !confirmQuit_)
+        if (!frozen())
         {
             step(static_cast<float>(Config::PHYSICS_DT));
             renderAlpha_ = 1.0f;
@@ -466,15 +618,65 @@ void Game::developerCommand(DeveloperMode::Command command)
     if (command == DeveloperMode::Command::Fall) { position.x += Config::CLOUD_HALF_W * 3; position.y = player_.seaLevel() + 3; id = -1; }
     gameplayAudio_.reset();
     player_.placeForDeveloper(position, id);
+    tutorialElapsed_=Config::Tutorial::INTRO_SECONDS;
+    tutorialLesson_=Config::Tutorial::Lesson::None;tutorialPending_=0;tutorialLessonElapsed_=0;
+    dreamWelcomeShown_=id>=Config::REST_ISLAND_ID;dreamWelcomeElapsed_=Config::Tutorial::WELCOME_SECONDS;
     if(id>=0)environment_.resetJourney(id);
     camera_.reset(position);
     score_ = std::max(0, id);
     state_ = State::Play;
-    confirmQuit_ = false;
+    pauseMenuOpen_ = false;
     physicsTime_ = 0;
     renderAlpha_ = 1.0f;
     overTicks_ = 0;
     if (command == DeveloperMode::Command::Win) step(static_cast<float>(Config::PHYSICS_DT));
+}
+
+void Game::updateTutorial(float dt)
+{
+    using namespace Config::Tutorial;
+    dt=std::clamp(dt,0.f,Config::MAX_DT);
+    dreamWelcomeElapsed_=std::min(WELCOME_SECONDS,dreamWelcomeElapsed_+dt);
+    const int course=player_.courseCloud();
+    if(course>=Config::REST_ISLAND_ID)
+    {
+        if(!dreamWelcomeShown_)
+        {
+            dreamWelcomeShown_=true;dreamWelcomeElapsed_=0;
+        }
+        tutorialLesson_=Lesson::None;tutorialPending_=0;
+        return;
+    }
+    if(course<0 || tutorialElapsed_<INTRO_SECONDS)return;
+    auto queue=[&](int id)
+    {
+        if(id<0 || id>=Config::REST_ISLAND_ID)return;
+        const auto at=clouds_.cloudPosition(id),p=player_.position();
+        if(std::hypot(at.x-p.x,at.z-p.z)>APPROACH_DISTANCE)return;
+        const unsigned bit=1u<<static_cast<unsigned>(Config::cloudKind(id));
+        if(!(tutorialSeen_&bit))tutorialPending_|=bit;
+    };
+    queue(course);queue(course+1);
+    if(tutorialLesson_!=Lesson::None)
+    {
+        const float hold=holdSeconds(tutorialLesson_);
+        tutorialLessonElapsed_+=dt;
+        // Chỉ rút ngắn sau khi đã có thời gian đọc; thẻ sau luôn chờ thẻ trước mờ hết.
+        if(tutorialPending_ && tutorialLessonElapsed_>=MIN_READ &&
+            (tutorialLesson_!=Lesson::Controls || course>0))
+            tutorialLessonElapsed_=std::max(tutorialLessonElapsed_,hold);
+        if(tutorialLessonElapsed_<hold+FADE_SECONDS)return;
+        tutorialLesson_=Lesson::None;
+    }
+    for(unsigned kind=0;kind<4;++kind)
+    {
+        const unsigned bit=1u<<kind;
+        if(!(tutorialPending_&bit))continue;
+        tutorialPending_&=~bit;tutorialSeen_|=bit;
+        tutorialLesson_=static_cast<Lesson>(static_cast<unsigned>(Lesson::Normal)+kind);
+        tutorialLessonElapsed_=0;
+        return;
+    }
 }
 
 void Game::step(float dt)
@@ -495,17 +697,24 @@ void Game::step(float dt)
     const Vec3 direction = camera_.worldDirection(input_.moveX(), input_.moveZ());
     const Player previousPlayer = player_;
     player_.update(dt, direction, clouds_, state_ == State::Play, score_, input_.turn(), input_.sprintHeld(),&scenePhysics_);
-    environment_.advanceJourney(dt,player_,clouds_);
+    Vec3 travel{player_.position().x-previousPlayer.position().x,0,player_.position().z-previousPlayer.position().z};
+    if(previousPlayer.followsPlatform())
+    {
+        const auto carry=clouds_.displacement(previousPlayer.supportingCloud(),clouds_.previousTime(),clouds_.time());
+        travel.x-=carry.x;travel.z-=carry.z;
+    }
+    environment_.advanceJourney(dt,player_,clouds_,travel);
+    if(state_==State::Play)updateTutorial(dt);
     gameplayAudio_.observe(previousPlayer, player_, environment_.journeyAmount(), gameplayAudioActive());
     if (state_ == State::Play && player_.grounded() && Config::isCheckpointStair(player_.supportingCloud() + 1))
     {
         checkpointId_ = std::max(checkpointId_, player_.supportingCloud());
     }
-    if (state_ == State::Play && player_.isBelowSea())
+    if (state_ == State::Play && (player_.isBelowSea() || environment_.encounter().hit))
     {
         state_ = State::Over;
         overTicks_ = 0;
-        player_.stopAtSea(player_.seaLevel());
+        player_.stopAtSea(player_.isBelowSea()?player_.seaLevel():player_.position().y);
         player_.snapInterpolation();
         input_.releaseMouse();
     }
@@ -523,14 +732,39 @@ void Game::Render()
 {
     if(editor_.worldScene() && worldInitialized_)
     {
+        const auto& current=activeWorld_?*activeWorld_:world_;
+        const auto* orbitHint=camera_.thirdPerson()?L" · 右ドラッグ：視点":L"";
         render_.beginFrame(camera_);render_.drawSceneWorld(clouds_,camera_,false);
-        render_.drawWorldStatus(startupError_[0]?startupError():L"実行中 · R：再実行 · Esc：終了");return;
+        if(startupError_[0])render_.drawWorldStatus(startupError());
+        else if(worldTransitionError_)render_.drawWorldStatus(worldTransitionError_);
+        else if(current.hasTriggers() && (current.pickupCount()>0 || current.checkpointActive()))
+        {
+            wchar_t status[256]{};
+            const auto* restart=current.checkpointActive()?L"R：チェックポイントへ":L"R：最初から";
+            if(current.pickupCount()>0)
+                swprintf_s(status,L"アイテム %d/%d · %ls · WASD：移動 · Space：ジャンプ%ls · Esc：終了",
+                    current.collectedPickups(),current.pickupCount(),restart,orbitHint);
+            else swprintf_s(status,L"%ls · WASD：移動 · Space：ジャンプ%ls · Esc：終了",restart,orbitHint);
+            render_.drawWorldStatus(status);
+        }
+        else if(hasProject_ && project_.sceneCount()>1)
+        {
+            wchar_t status[256]{};
+            const auto name=project_.sceneLabel(activeWorldIndex_);
+            swprintf_s(status,L"シーン %d/%d · %.*ls · WASD：移動 · Space：ジャンプ%ls · R：最初から · Esc：終了",
+                       activeWorldIndex_+1,project_.sceneCount(),static_cast<int>(std::min<size_t>(name.size(),100)),name.data(),orbitHint);
+            render_.drawWorldStatus(status);
+        }
+        else render_.drawWorldStatus(camera_.thirdPerson()?L"WASD：移動 · Space：ジャンプ · 右ドラッグ：視点 · R：再実行 · Esc：終了":
+            L"実行中 · R：再実行 · Esc：終了");
+        return;
     }
     using Stage = ::Render::OpeningStage;
     if (opening_.stage != Stage::Done && opening_.stage != Stage::VeilIn)
     {
         render_.beginOpeningFrame();
-        render_.drawOpening(opening_);
+        render_.drawOpening(opening_,developer_.settings().reducedMotion);
+        if(opening_.stage==Stage::Title)render_.drawLanguageSelector(true);
         return;
     }
 
@@ -543,25 +777,28 @@ void Game::Render()
     render_.beginFrame(view);
     render_.setDeveloper(&developer_);
     render_.drawWorld(visualPlayer, clouds_, view, landingMarker_, score_,
-        !developer_.open() && !editor_.open() && state_ == State::Play,environment_.journeyAmount());
+        !developer_.open() && !editor_.open() && state_ == State::Play,environment_.journeyAmount(),&environment_);
     if(editor_.open()) {render_.drawEditorPanel(editor_);return;}
-    render_.drawHud(score_, visualPlayer.position().y, checkpointId_, visualPlayer.supportingCloud());
-    if (!developer_.open() && state_ == State::Play)
+    render_.drawHud(score_, visualPlayer.position().y, checkpointId_, visualPlayer.courseCloud(),environment_.encounter().direction);
+    if (!developer_.open() && !pauseMenuOpen_ && state_ == State::Play)
     {
         render_.drawNavigation(visualPlayer, clouds_);
-        render_.drawGameplayCard(visualPlayer, clouds_, landingMarker_, checkpointId_);
+        if(visualPlayer.courseCloud()<Config::REST_ISLAND_ID)
+            render_.drawTutorial(tutorialElapsed_,developer_.settings().reducedMotion,tutorialLesson_,tutorialLessonElapsed_);
+        else render_.drawGameplayCard(visualPlayer, clouds_, landingMarker_, checkpointId_);
+        render_.drawDreamWelcome(dreamWelcomeElapsed_);
     }
     if (developer_.open())
     {
         render_.drawDeveloperPanel(developer_, visualPlayer, clouds_, static_cast<int>(state_));
     }
+    else if (pauseMenuOpen_)
+    {
+        render_.drawPauseMenu(pauseMenuFocus_,pauseMenuHover_);
+    }
     else if (paused_)
     {
         render_.drawPausedMessage();
-    }
-    else if (confirmQuit_)
-    {
-        render_.drawQuitConfirmMessage();
     }
     else if (state_ == State::Ready)
     {
@@ -569,7 +806,8 @@ void Game::Render()
     }
     else if (state_ == State::Over)
     {
-        render_.drawOverMessage(score_, canRestart(), checkpointId_);
+        render_.drawOverMessage(score_, canRestart(), checkpointId_,environment_.encounter().hit?
+            (environment_.encounter().ocean?L"サメの攻撃に当たった":L"赤い光線に当たった"):nullptr);
     }
     else if (state_ == State::Won)
     {

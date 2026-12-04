@@ -52,8 +52,10 @@ struct Cloud
     float y = 0.0f;
     float z = 0.0f;
     size_t model = 0;
+    Vec3 ferryTravel{};
     double collapseStarted=-1.0;
     double heldUntil=-1.0;
+    float scale() const { return Config::Course::isShortcut(id)?Config::Course::SHORTCUT_SCALE:1.f; }
     Vec3 positionAt(double time) const;
     bool solidAt(double time) const;
     float timeRemaining(double time) const;
@@ -85,6 +87,8 @@ public:
     bool supportAt(int cloudId, float x, float z, float& height) const;
     bool supportAtTime(int cloudId, float x, float z, float& height, double sampleTime) const;
     int count() const { return count_; }
+    int platformCount() const { return count_ + (count_ ? static_cast<int>(auxiliary_.size()) : 0); }
+    const Cloud& platform(int index) const { return index < count_ ? at(index) : auxiliary_[index-count_]; }
     // i = 0 là mây cũ nhất.
     const Cloud& at(int i) const { return pool_[static_cast<size_t>((head_ + i) % Config::CLOUD_POOL_SIZE)]; }
     const Cloud& first() const { return at(0); }
@@ -93,6 +97,8 @@ public:
 
 private:
     const CloudSurface& platformSurface(const Cloud& cloud) const;
+    void updateAuxiliaryPlatforms();
+    std::array<Cloud,Config::Course::FERRY_BANKS.size()+Config::Course::SHORTCUT_FRACTIONS.size()> auxiliary_{};
     CloudSurface restSurface_;
     const Cloud* find(int id) const;
     void addCloud(float x, float y, float z);

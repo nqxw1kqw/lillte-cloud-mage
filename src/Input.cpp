@@ -58,7 +58,7 @@ void Input::suppressGameplay()
     moveX_=0;moveZ_=0;turn_=0;mouseDx_=0;mouseDy_=0;
 }
 
-void Input::update(bool captureMouse)
+void Input::update(bool captureMouse,bool captureOnRight)
 {
     const bool active = GetWindowActiveFlag() == TRUE;
     const bool focusRegained = active && !windowActive_;
@@ -67,6 +67,7 @@ void Input::update(bool captureMouse)
     actionPressed_ = false;
     spacePressed_ = false;
     quitPressed_ = false;
+    controlHeld_ = false;
     sprintHeld_ = false;
     restartPressed_ = false;
     moveX_ = 0.0f;
@@ -122,12 +123,16 @@ void Input::update(bool captureMouse)
     }
     const int buttons = GetMouseInput();
     const bool control=CheckHitKey(KEY_INPUT_LCONTROL)==1 || CheckHitKey(KEY_INPUT_RCONTROL)==1;
+    controlHeld_=control;
     const bool editorKeys[]={CheckHitKey(KEY_INPUT_F4)==1,CheckHitKey(KEY_INPUT_F5)==1,
         CheckHitKey(KEY_INPUT_F7)==1,control&&CheckHitKey(KEY_INPUT_Z)==1,
         control&&CheckHitKey(KEY_INPUT_Y)==1,CheckHitKey(KEY_INPUT_DELETE)==1,CheckHitKey(KEY_INPUT_F)==1&&!control,
         CheckHitKey(KEY_INPUT_F8)==1,control&&CheckHitKey(KEY_INPUT_S)==1,control&&CheckHitKey(KEY_INPUT_O)==1,
         control&&CheckHitKey(KEY_INPUT_N)==1,control&&CheckHitKey(KEY_INPUT_I)==1,control&&CheckHitKey(KEY_INPUT_D)==1,
-        CheckHitKey(KEY_INPUT_PGUP)==1,CheckHitKey(KEY_INPUT_PGDN)==1,CheckHitKey(KEY_INPUT_F2)==1,control&&CheckHitKey(KEY_INPUT_F)==1};
+        CheckHitKey(KEY_INPUT_PGUP)==1,CheckHitKey(KEY_INPUT_PGDN)==1,CheckHitKey(KEY_INPUT_F2)==1,control&&CheckHitKey(KEY_INPUT_F)==1,
+        control&&CheckHitKey(KEY_INPUT_C)==1,control&&CheckHitKey(KEY_INPUT_V)==1,control&&CheckHitKey(KEY_INPUT_X)==1,
+        !control&&restart,!control&&CheckHitKey(KEY_INPUT_H)==1,!control&&CheckHitKey(KEY_INPUT_V)==1};
+    static_assert(sizeof(editorKeys)/sizeof(*editorKeys)==static_cast<int>(EditorAction::Count));
     for(int i=0;i<static_cast<int>(EditorAction::Count);++i)
     {
         editorPressed_[i]=!focusRegained && editorKeys[i] && !prevEditor_[i];
@@ -138,9 +143,10 @@ void Input::update(bool captureMouse)
     int my = 0;
     bool hasMousePosition = GetMousePoint(&mx, &my) == 0;
     bool queuedPress=false;
+    const bool replayRelease=editorPointerEvents_ && pointerReleasePending_;
     if(editorPointerEvents_)
     {
-        if(pointerReleasePending_)
+        if(replayRelease)
         {
             // Cho lần nhả một khung riêng trước khi nhận lần nhấn tiếp theo.
             pointerReleasePending_=false;pointerEventHeld_=false;left=false;
@@ -169,9 +175,15 @@ void Input::update(bool captureMouse)
     const float offsetX=(drawWidth-Config::WINDOW_W*scale)*.5f,offsetY=(drawHeight-Config::WINDOW_H*scale)*.5f;
     const bool inClient = hasMousePosition && mx >= 0 && mx < drawWidth &&
         my >= 0 && my < drawHeight;
-    rightHeld_=inClient && buttons!=-1 && (buttons&MOUSE_INPUT_RIGHT)!=0;
+    rightHeld_=(inClient || (captureOnRight && mouseCentered_)) && buttons!=-1 && (buttons&MOUSE_INPUT_RIGHT)!=0;
     middleHeld_=inClient && buttons!=-1 && (buttons&MOUSE_INPUT_MIDDLE)!=0;
-    pointerX_=static_cast<int>((mx-offsetX)/scale);pointerY_=static_cast<int>((my-offsetY)/scale);leftHeld_=left&&inClient;
+    // Khung nhả dùng lại vị trí sự kiện để cú rê chuột tiếp theo không đổi nơi thả.
+    if(!replayRelease)
+    {
+        pointerX_=static_cast<int>((mx-offsetX)/scale);
+        pointerY_=static_cast<int>((my-offsetY)/scale);
+    }
+    leftHeld_=left&&inClient;
     leftPressed_=!focusRegained&&leftHeld_&&(queuedPress||!prevLeft_);
     if(leftPressed_)
     {
@@ -206,7 +218,7 @@ void Input::update(bool captureMouse)
     turn_ = static_cast<float>(CheckHitKey(KEY_INPUT_E) == 1) -
         static_cast<float>(CheckHitKey(KEY_INPUT_Q) == 1);
 
-    if (!captureMouse || !hasMousePosition)
+    if (!(captureMouse || (captureOnRight && rightHeld_)) || control || !hasMousePosition)
     {
         releaseMouse();
         return;
@@ -223,8 +235,9 @@ void Input::update(bool captureMouse)
     }
     if (mouseCentered_ && !focusRegained)
     {
-        mouseDx_ = static_cast<float>(mx - centerX)/scale;
-        mouseDy_ = static_cast<float>(my - centerY)/scale;
+        const float mouseScale=captureOnRight?1.f:scale;
+        mouseDx_ = static_cast<float>(mx - centerX)/mouseScale;
+        mouseDy_ = static_cast<float>(my - centerY)/mouseScale;
     }
     mouseCentered_ = true;
     if (!cursorHidden_ && SetMouseDispFlag(FALSE) != -1)

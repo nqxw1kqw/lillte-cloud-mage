@@ -77,6 +77,23 @@ int SceneEditor::treeIndex(int row) const
 
 void SceneEditor::focusSelected(const CloudField& clouds,Camera& camera)
 {
+    if(externalUi_ && usesGroupPivot())
+    {
+        Vec3 pivot;
+        if(!groupPivot(clouds,pivot))
+        {
+            feedback_=tool_==Tool::Rotate?L"Không thể xoay nhóm đã chọn":L"Không thể đổi cỡ nhóm đã chọn";return;
+        }
+        float extent=0;
+        for(int i=0;i<count_;++i)if(isSelected(i))
+        {
+            Vec3 point;
+            if(position(at(i),clouds,clouds.renderTime(),point))
+                extent=std::max(extent,std::hypot(point.x-pivot.x,point.y-pivot.y,point.z-pivot.z)+radius(at(i)));
+        }
+        focus_=pivot;camera.frameEditor(pivot,extent*Config::Studio::TRANSFORM_FRAME_FACTOR);
+        feedback_=tool_==Tool::Rotate?L"Xoay nhóm quanh tâm chung · Shift: 15°":L"Đổi cỡ cả nhóm · Shift: bước 10%";return;
+    }
     Vec3 p;if(selected_>=0 && position(at(selected_),clouds,clouds.renderTime(),p))
     {
         focus_=p;
@@ -112,13 +129,15 @@ bool SceneEditor::prefabDependencies() const
     return true;
 }
 
-bool SceneEditor::addModel(const std::filesystem::path& relative,int anchor)
+bool SceneEditor::addModel(const std::filesystem::path& relative,int anchor,int animation)
 {
-    if(count_>=Config::Editor::MAX_OBJECTS || relative.empty() || relative.is_absolute() || relative.has_root_name())return false;
+    if(animation < -1 || animation>=Config::Editor::MAX_MODEL_ANIMATIONS ||
+        count_>=Config::Editor::MAX_OBJECTS || relative.empty() || relative.is_absolute() || relative.has_root_name())return false;
     for(const auto& part:relative)if(part==L"..")return false;
     const auto path=relative.wstring(),name=relative.stem().wstring();
     if(path.size()>=Config::Editor::PATH_LENGTH || name.size()>=Config::Editor::NAME_LENGTH)return false;
     finishDrag();Object object;object.type=Type::Model;object.anchor=worldScene_?-1:std::clamp(anchor,-1,Config::STAIR_COUNT-1);object.offset=worldScene_?Vec3{}:Vec3{4,2,0};
+    object.modelAnimation=animation;
     wcscpy_s(object.model.data(),object.model.size(),path.c_str());wcscpy_s(object.name.data(),object.name.size(),name.c_str());
     if(!preparePrefabObject(object,selected_))return false;
     objects_[static_cast<size_t>(count_)]=object;selected_=count_++;dirty_=true;reloadArmed_=false;remember();
@@ -128,23 +147,78 @@ bool SceneEditor::addModel(const std::filesystem::path& relative,int anchor)
 void SceneEditor::duplicate()
 {
     finishDrag();
+    if(selectionCount()>1)
+    {
+        if(duplicateLinearArray(2,0,0))feedback_=L"Đã nhân bản nhóm tại chỗ";
+        return;
+    }
     if(prefabDocument_ && selected_==0){feedback_=L"Gốc prefab được giữ · Chọn vật con để nhân bản";return;}
     if(selected_>=0 && gameplay(at(selected_).type)) {feedback_=L"Không thể xóa, ẩn hoặc nhân bản đối tượng gameplay";return;}
     if(selected_<0 || count_>=Config::Editor::MAX_OBJECTS || at(selected_).type==Type::Island) {feedback_=L"Chỉ nhân bản đồ trang trí hoặc nhóm";return;}
     if(at(selected_).prefabInstance && prefabRoot(selected_)==selected_) {duplicatePrefab();return;}
     auto object=at(selected_);object.editorId=0;object.prefabInstance=0;object.prefabNode=0;object.offset.x+=Config::Editor::POSITION_STEP;
+    if(object.type==Type::Spawn)
+    {
+        object.spawnId=0;
+        while(spawnPoint(object.spawnId)>=0)++object.spawnId;
+    }
     if(!preparePrefabObject(object,object.parent))return;
     objects_[static_cast<size_t>(count_)]=object;selected_=count_++;dirty_=true;reloadArmed_=false;remember();feedback_=L"Đã nhân bản vật thể";
 }
 
-bool SceneEditor::attachModel(const std::filesystem::path& relative)
+bool SceneEditor::attachModel(const std::filesystem::path& relative,int animation)
 {
-    if(selected_<0 || gameplay(at(selected_).type) || at(selected_).type==Type::Island || at(selected_).type==Type::Camera || relative.empty() || relative.is_absolute() || relative.has_root_name())return false;
+    if(animation < -1 || animation>=Config::Editor::MAX_MODEL_ANIMATIONS ||
+        !componentAllowed() || at(selected_).type==Type::Camera || relative.empty() || relative.is_absolute() || relative.has_root_name())return false;
     for(const auto& part:relative)if(part==L"..")return false;
     const auto path=relative.generic_wstring();if(path.size()>=Config::Editor::PATH_LENGTH)return false;
     if(!worldScene_)for(int i=0;i<count_;++i)if(at(i).parent==selected_)return false;
     finishDrag();auto& object=objects_[static_cast<size_t>(selected_)];object.type=Type::Model;
+    if(_wcsicmp(object.model.data(),path.c_str())!=0)object.animator={};
+    object.modelAnimation=animation;
     wcscpy_s(object.model.data(),object.model.size(),path.c_str());dirty_=true;remember();feedback_=L"Đã gắn model · Giữ biến đổi và các thành phần";return true;
+}
+
+bool SceneEditor::setModelAnimation(int animation)
+{
+    if(selected_<0 || at(selected_).type!=Type::Model || animation < -1 ||
+        animation>=Config::Editor::MAX_MODEL_ANIMATIONS)return false;
+    auto& object=objects_[static_cast<size_t>(selected_)];
+    if(object.modelAnimation==animation)return true;
+    finishDrag();object.modelAnimation=animation;dirty_=true;reloadArmed_=false;remember();
+    return true;
+}
+
+bool SceneEditor::Animator::valid() const
+{
+    return std::isfinite(blend) && blend>=0 && blend<=Config::Editor::ANIMATOR_BLEND_MAX &&
+        std::all_of(clips.begin(),clips.end(),[](int clip){return clip>=-1 && clip<Config::Editor::MAX_MODEL_ANIMATIONS;});
+}
+
+bool SceneEditor::setAnimator(const Animator& settings)
+{
+    if(selected_<0 || at(selected_).type!=Type::Model || !settings.valid())return false;
+    auto& object=objects_[static_cast<size_t>(selected_)];
+    if(object.animator==settings)return true;
+    finishDrag();object.animator=settings;dirty_=true;reloadArmed_=false;remember();
+    return true;
+}
+
+bool SceneEditor::setCameraFollow(const Camera::FollowSettings& settings)
+{
+    if(!cameraFollowAllowed() || !settings.valid())return false;
+    finishDrag();
+    auto& current=objects_[static_cast<size_t>(selected_)].cameraFollow;
+    if(current==settings)return true;
+    current=settings;dirty_=true;reloadArmed_=false;remember();return true;
+}
+
+void SceneEditor::setAnimationMotion(int index,AnimationState state)
+{
+    auto& motion=animationMotion_[static_cast<size_t>(index)];
+    if(groundedAnimation(state) && (motion.state==AnimationState::Jump ||
+        motion.state==AnimationState::Fly || motion.state==AnimationState::Fall))++motion.landings;
+    motion.state=state;
 }
 
 bool SceneEditor::fitCollider(Vec3 half,Vec3 center)
@@ -156,9 +230,31 @@ bool SceneEditor::fitCollider(Vec3 half,Vec3 center)
     dirty_=true;remember();feedback_=L"Đã căn hộp va chạm theo model";return true;
 }
 
+bool SceneEditor::Collider::validShape() const
+{
+    using namespace Config::Editor;
+    return kind>=ColliderKind::Box && kind<=ColliderKind::Trigger &&
+        action>=TriggerAction::Event && action<=TriggerAction::Checkpoint &&
+        std::isfinite(radius) && radius>=CAPSULE_MIN_RADIUS && radius<=CAPSULE_MAX_RADIUS &&
+        std::isfinite(height) && height>=2*radius && height<=CAPSULE_MAX_HEIGHT;
+}
+
+bool SceneEditor::setColliderShape(ColliderKind kind,float radius,float height,TriggerAction action)
+{
+    if(!worldScene_ || !componentAllowed())return false;
+    auto& collider=objects_[static_cast<size_t>(selected_)].collider;
+    auto next=collider;next.kind=kind;next.radius=radius;next.height=height;next.action=action;
+    if(!next.validShape())return false;
+    if(collider.sameShape(next))return true;
+    finishDrag();collider=next;
+    if(kind==ColliderKind::Capsule && tool_==Tool::Collider)setTool(Tool::Select);
+    if(field_>=propertyCount(1))field_=0;
+    dirty_=true;reloadArmed_=false;remember();return true;
+}
+
 bool SceneEditor::componentAllowed() const
 {
-    return selected_>=0 && !gameplay(at(selected_).type) && at(selected_).type!=Type::Island;
+    return selected_>=0 && !gameplay(at(selected_).type) && !sceneMarker(at(selected_).type) && at(selected_).type!=Type::Island;
 }
 
 bool SceneEditor::hasVisual() const
@@ -189,7 +285,7 @@ bool SceneEditor::removeComponent(Component component)
     if(!componentAllowed() || (component==Component::Visual && !hasVisual()))return false;
     // Cảnh mây cũ chỉ cho nhóm làm cha; giữ nhóm nếu việc gỡ hình có các con.
     finishDrag();auto& object=objects_[static_cast<size_t>(selected_)];
-    if(component==Component::Visual) {object.type=Type::Group;object.model.fill(0);}
+    if(component==Component::Visual) {object.type=Type::Group;object.model.fill(0);object.modelAnimation=-1;object.animator={};}
     else if(component==Component::Collider) {object.collider={};if(object.type==Type::Cube)object.collider.center={};if(tool_==Tool::Collider)setTool(Tool::Select);}
     else if(component==Component::Light)object.light={};
     else object.behaviour={};
@@ -210,20 +306,23 @@ SceneEditor::SceneEditor() : history_(std::make_unique<std::array<Snapshot,Confi
 
 void SceneEditor::makeWorld()
 {
+    clearAnimationMotion();
     finishDrag();worldScene_=true;prefabDocument_=false;prefabVersion_=0;prefabNextNode_=1;for(auto& object:objects_)object=Object{};materials_.clear();prefabs_.clear();count_=0;selected_=-1;
     historyCount_=0;historyIndex_=0;remember();dirty_=true;
 }
 
 void SceneEditor::copyRuntime(const SceneEditor& source)
 {
+    clearAnimationMotion();
     finishDrag();objects_=source.objects_;count_=source.count_;nextEditorId_=source.nextEditorId_;worldScene_=source.worldScene_;prefabDocument_=false;
+    selectionIds_.clear();anchorId_=0;
     scenePath_=source.scenePath_;assetRoot_=source.assetRoot_;materials_=source.materials_;prefabs_=source.prefabs_;selected_=-1;open_=false;externalUi_=false;
     historyCount_=0;historyIndex_=0;++revision_;dirty_=false;
 }
 
 bool SceneEditor::setBehaviour(const wchar_t* className)
 {
-    if(selected_<0 || !className || std::wcslen(className)>=Config::Editor::NAME_LENGTH || gameplay(at(selected_).type) || at(selected_).type==Type::Island)return false;
+    if(!componentAllowed() || !className || std::wcslen(className)>=Config::Editor::NAME_LENGTH)return false;
     finishDrag();auto& behaviour=objects_[static_cast<size_t>(selected_)].behaviour;
     wcscpy_s(behaviour.className.data(),behaviour.className.size(),className);behaviour.enabled=className[0]!=0;
     dirty_=true;reloadArmed_=false;remember();return true;
@@ -293,7 +392,9 @@ bool SceneEditor::propertyEditable(int page,int field) const
     const auto type=at(selected_).type;
     if(prefabDocument_ && selected_==0 && page==0 && ((field>=0 && field<3) || field==5 || field==7))return false;
     if(page==4)return surfaceAllowed(type) && field>=0 && field<propertyCount(page) && (field<5 || at(selected_).surface.shader==0);
-    if(page==6)return false;
+    if(page==6 || page==Config::Studio::ANIMATION_PAGE)return false;
+    if(page==Config::Studio::CAMERA_PAGE)return field>=0 && field<propertyCount(page);
+    if(sceneMarker(type) && page!=0)return false;
     if(page==5)return surfaceAllowed(type) && field>=0 && field<7 && (field==4 || (field==6?at(selected_).surface.alphaMode==2:at(selected_).surface.texture[0] && (field!=5 || at(selected_).surface.alphaMode==1)));
     if(worldScene_ && page==0 && field==5)return false;
     if(tunable(type) && page==3)return field>=0 && field<4;
@@ -301,12 +402,15 @@ bool SceneEditor::propertyEditable(int page,int field) const
     if(type==Type::Sea)return page==0 && field==1;
     if(gameplay(type))return page==0 && (field<3 || (field==5 && type==Type::PlayerStart));
     if(type==Type::Island)return page==0 && field!=5 && field!=7 && field!=8 && field!=9;
+    if(page==1)return field>=0 && field<propertyCount(page);
+    if(page==2 && groupLightField(field) && selectionCount()>1){float value=0;bool mixed=false;return selectedLightNumber(field,value,mixed)>0;}
     return true;
 }
 
 int SceneEditor::propertyCount(int page) const
 {
-    if(page==6)return 0;
+    if(page==6 || page==Config::Studio::ANIMATION_PAGE)return 0;
+    if(page==Config::Studio::CAMERA_PAGE)return cameraFollowAllowed()?(at(selected_).cameraFollow.enabled?4:1):0;
     if(page==5)return selected_>=0 && surfaceAllowed(at(selected_).type)?7:0;
     if(page==4)
     {
@@ -315,7 +419,17 @@ int SceneEditor::propertyCount(int page) const
         return (type==Type::CourseCloud && at(selected_).anchor!=Config::REST_ISLAND_ID) || type==Type::Sea?7:type==Type::PlayerStart?6:5;
     }
     if(page==0)return Config::Editor::STUDIO_FIELDS;
+    if(selected_>=0 && sceneMarker(at(selected_).type))return 0;
     if(selected_>=0 && gameplay(at(selected_).type))return page==3 && tunable(at(selected_).type)?4:0;
+    if(page==1 && worldScene_ && componentAllowed())
+    {
+        switch(at(selected_).collider.kind)
+        {
+        case ColliderKind::Capsule:return 4;
+        case ColliderKind::Trigger:return 9;
+        case ColliderKind::Box:return 8;
+        }
+    }
     return page==1?7:page==2?9:6;
 }
 
@@ -496,6 +610,8 @@ const wchar_t* SceneEditor::typeName(Type type) const
     case Type::Camera:return L"Camera";
     case Type::FollowCamera:return L"Camera bám nhân vật";
     case Type::Sea:return L"Biển · Ngưỡng thua";
+    case Type::Portal:return L"Cửa chuyển cảnh";
+    case Type::Spawn:return L"Điểm đến";
     }
     return L"Vật thể";
 }
@@ -515,6 +631,13 @@ void SceneEditor::remember()
         if(!objects_[i].editorId || duplicate)objects_[i].editorId=nextEditorId_++;
         else nextEditorId_=std::max(nextEditorId_,objects_[i].editorId+1);
     }
+    if(selected_<0 || (!selectionIds_.empty() &&
+        std::find(selectionIds_.begin(),selectionIds_.end(),at(selected_).editorId)==selectionIds_.end()))
+        selectionIds_.clear();
+    selectionIds_.erase(std::remove_if(selectionIds_.begin(),selectionIds_.end(),[&](std::uint64_t id){
+        return std::none_of(objects_.begin(),objects_.begin()+count_,[&](const Object& object){return object.editorId==id;});
+    }),selectionIds_.end());
+    if(selectionIds_.size()<2){selectionIds_.clear();anchorId_=selected_>=0?at(selected_).editorId:0;}
     ++revision_;
     if(historyIndex_<historyCount_-1) historyCount_=historyIndex_+1;
     if(historyCount_==Config::Editor::HISTORY)
@@ -524,18 +647,25 @@ void SceneEditor::remember()
     }
     auto& snapshot=(*history_)[static_cast<size_t>(historyCount_)];snapshot.objects=objects_;snapshot.count=count_;snapshot.selected=selected_;snapshot.prefabs=prefabs_;
     historyIndex_=historyCount_++;
+    recordSelection();
 }
 
 void SceneEditor::restore(const Snapshot& state)
 {
     ++revision_;
     objects_=state.objects;count_=state.count;selected_=state.selected;prefabs_=state.prefabs;
+    selectionIds_=state.selectionIds;anchorId_=state.anchorId;
     dirty_=true;reloadArmed_=false;
 }
 
 void SceneEditor::finishDrag()
 {
-    if(dragging_ && dragChanged_) {dirty_=true;remember();}
+    if(dragging_ && dragChanged_)
+    {
+        if(!transformMembers_.empty() && appliedRotation_==0 && appliedGroupFactor_==1)dirty_=dirtyBeforeTransform_;
+        else {dirty_=true;remember();}
+    }
+    transformMembers_.clear();
     dragging_=false;dragChanged_=false;dragAxis_=-1;dragTool_=Tool::Select;
 }
 
@@ -655,6 +785,7 @@ bool SceneEditor::beginAxisDrag(int axis,const Ray& ray)
     if(t<=0 || !std::isfinite(t))return false;
     finishDrag();axisPlaneOrigin_=gizmo_.origin;axisPlaneNormal_=normal;axisSnapOrigin_=gizmo_.pivot;
     dragStart_={ray.origin.x+t*ray.direction.x,ray.origin.y+t*ray.direction.y,ray.origin.z+t*ray.direction.z};
+    if(!beginGroupMove())return false;
     dragOffset_=at(selected_).offset;dragAxis_=axis;dragTool_=Tool::Move;dragging_=true;dragChanged_=false;
     return true;
 }
@@ -662,6 +793,7 @@ bool SceneEditor::beginAxisDrag(int axis,const Ray& ray)
 Vec3 SceneEditor::rotationAxis(int axis) const
 {
     if(selected_<0)return {};
+    if(selectionCount()>1)return {axis==0?1.f:0.f,axis==1?1.f:0.f,axis==2?1.f:0.f};
     const auto& object=at(selected_);const float factor=Config::FULL_TURN/360;
     const float c=std::cos(object.roll*factor),s=std::sin(object.roll*factor),cy=std::cos(object.yaw*factor),sy=std::sin(object.yaw*factor);
     Vec3 result=axis==0?Vec3{c*cy,s*cy,-sy}:axis==1?Vec3{-s,c,0}:Vec3{0,0,1};
@@ -684,7 +816,7 @@ bool SceneEditor::rayPlaneDirection(const Ray& ray,Vec3 center,Vec3 normal,Vec3&
     direction={direction.x/length,direction.y/length,direction.z/length};return true;
 }
 
-bool SceneEditor::beginPropertyDrag(int handle,const Ray& ray,int x,int y)
+bool SceneEditor::beginPropertyDrag(int handle,const Ray& ray,int x,int y,const CloudField& clouds)
 {
     if(selected_>=0 && gameplay(at(selected_).type))return false;
     if(selected_<0 || handle<0 || handle>3 || (tool_!=Tool::Rotate && tool_!=Tool::Scale))return false;
@@ -692,9 +824,10 @@ bool SceneEditor::beginPropertyDrag(int handle,const Ray& ray,int x,int y)
     finishDrag();dragTool_=tool_;dragAxis_=handle;transformMouseStart_={static_cast<float>(x),static_cast<float>(y)};
     const auto& object=at(selected_);dragAngles_={object.pitch,object.yaw,object.roll};dragScale_=object.scale;
     axisPlaneOrigin_=gizmo_.pivot;rotationAccumulated_=0;rotationPrevious_=0;
+    if(tool_==Tool::Rotate)axisPlaneNormal_=gizmo_.directions[static_cast<size_t>(handle)];
+    if(usesGroupPivot() && !beginGroupTransform(clouds,dragTool_)){finishDrag();return false;}
     if(tool_==Tool::Rotate)
     {
-        axisPlaneNormal_=gizmo_.directions[static_cast<size_t>(handle)];
         const float denominator=ray.direction.x*axisPlaneNormal_.x+ray.direction.y*axisPlaneNormal_.y+ray.direction.z*axisPlaneNormal_.z;
         rotationScreenFallback_=std::abs(denominator)<Config::Studio::ROTATION_PLANE_EPSILON || !rayPlaneDirection(ray,axisPlaneOrigin_,axisPlaneNormal_,rotationStart_);
         if(rotationScreenFallback_)
@@ -735,6 +868,21 @@ void SceneEditor::updatePropertyDrag(const Input& input,const Ray& ray)
             const float relative=std::atan2(cross.x*axisPlaneNormal_.x+cross.y*axisPlaneNormal_.y+cross.z*axisPlaneNormal_.z,rotationStart_.x*direction.x+rotationStart_.y*direction.y+rotationStart_.z*direction.z);
             rotationAccumulated_+=std::remainder(relative-rotationPrevious_,Config::FULL_TURN);rotationPrevious_=relative;angle=rotationAccumulated_;
         }
+        if(!transformMembers_.empty())
+        {
+            if(input.sprintHeld())
+            {
+                constexpr float step=Config::Editor::ROTATION_STEP*Config::FULL_TURN/360;
+                angle=std::round(angle/step)*step;
+            }
+            angle=std::remainder(angle,Config::FULL_TURN);
+            if(std::abs(angle)<Config::Studio::GIZMO_EPSILON)angle=0;
+            if(updateGroupRotation(angle))
+            {
+                dragChanged_=true;dirty_=true;reloadArmed_=false;feedback_=L"Đã xoay nhóm quanh tâm chung";
+            }
+            return;
+        }
         const float initial=dragAxis_==0?dragAngles_.x:dragAxis_==1?dragAngles_.y:dragAngles_.z;
         float value=initial+angle*360/Config::FULL_TURN;
         if(input.sprintHeld() && std::abs(angle)>Config::Studio::GIZMO_EPSILON)value=std::round(value/Config::Editor::ROTATION_STEP)*Config::Editor::ROTATION_STEP;
@@ -750,7 +898,18 @@ void SceneEditor::updatePropertyDrag(const Input& input,const Ray& ray)
             const auto end=gizmo_.ends[static_cast<size_t>(dragAxis_)];const float vx=end.x-gizmo_.center.x,vy=end.y-gizmo_.center.y,length=std::sqrt(vx*vx+vy*vy);
             if(length<Config::Studio::GIZMO_EPSILON)return;movement=(dx*vx+dy*vy)/length;
         }
-        float value=dragScale_*std::exp(std::clamp(movement/Config::Studio::GIZMO_PIXELS*Config::Studio::SCALE_DRAG_RATE,-Config::Studio::SCALE_EXPONENT_LIMIT,Config::Studio::SCALE_EXPONENT_LIMIT));
+        const float factor=std::exp(std::clamp(movement/Config::Studio::GIZMO_PIXELS*Config::Studio::SCALE_DRAG_RATE,-Config::Studio::SCALE_EXPONENT_LIMIT,Config::Studio::SCALE_EXPONENT_LIMIT));
+        if(!transformMembers_.empty())
+        {
+            const float step=Config::Editor::SCALE_STEP;
+            const float requested=input.sprintHeld()?1+std::round((factor-1)/step)*step:factor;
+            if(updateGroupScale(requested))
+            {
+                dragChanged_=true;dirty_=true;reloadArmed_=false;feedback_=L"Đã đổi cỡ cả nhóm quanh tâm chung";
+            }
+            return;
+        }
+        float value=dragScale_*factor;
         if(input.sprintHeld() && std::abs(movement)>Config::Studio::GIZMO_EPSILON)value=std::round(value/Config::Editor::SCALE_STEP)*Config::Editor::SCALE_STEP;
         float minimum=Config::Editor::MIN_SCALE,maximum=Config::Editor::MAX_SCALE;
         for(int i=0;i<count_;++i)
@@ -781,7 +940,7 @@ void SceneEditor::redo()
 void SceneEditor::select(int index)
 {
     finishDrag();selected_=count_?std::clamp(index,0,count_-1):-1;reloadArmed_=false;
-    if(historyCount_>0)(*history_)[static_cast<size_t>(historyIndex_)].selected=selected_;
+    selectionIds_.clear();anchorId_=selected_>=0?at(selected_).editorId:0;recordSelection();
 }
 
 int SceneEditor::firstRow() const
@@ -789,42 +948,110 @@ int SceneEditor::firstRow() const
     return std::clamp(selected_-Config::Editor::LIST_ROWS/2,0,std::max(0,count_-Config::Editor::LIST_ROWS));
 }
 
+int SceneEditor::spawnPoint(int id) const
+{
+    for(int i=0;i<count_;++i)if(at(i).type==Type::Spawn && at(i).spawnId==id)return i;
+    return -1;
+}
+
+bool SceneEditor::setPortalLink(int scene,int spawn)
+{
+    if(selected_<0 || at(selected_).type!=Type::Portal ||
+        scene< -1 || scene>=Config::Editor::MAX_PROJECT_SCENES || spawn<0 || spawn>=Config::Editor::MAX_SPAWN_POINTS)return false;
+    finishDrag();
+    auto& portal=runtimeObject(selected_);
+    if(portal.portalScene==scene && portal.spawnId==spawn)return true;
+    portal.portalScene=scene;
+    portal.spawnId=spawn;
+    dirty_=true;remember();
+    return true;
+}
+
 void SceneEditor::add(Type type,int anchor)
 {
     finishDrag();
     if(gameplay(type))return;
     if(type==Type::Island || type==Type::Model || count_>=Config::Editor::MAX_OBJECTS) {feedback_=L"Đã đạt giới hạn vật thể";return;}
+    if(sceneMarker(type) && (!worldScene_ || prefabDocument_))return;
     Object object;object.type=type;object.anchor=worldScene_?-1:std::clamp(anchor,-1,Config::STAIR_COUNT-1);
     if(type==Type::Lamp) {object.light.enabled=true;object.light.center={0,3.6f,0};}
     object.offset=worldScene_?Vec3{}:Vec3{4,2,0};
     if(type==Type::Cube)object.collider.center={};
     if(type==Type::Camera) {object.offset={0,Config::Studio::WORLD_CAMERA_HEIGHT,Config::Studio::WORLD_CAMERA_Z};object.pitch=Config::Studio::WORLD_CAMERA_PITCH;}
+    if(type==Type::Portal)object.offset.y=Config::Editor::PORTAL_HALF[1];
+    if(type==Type::Spawn)while(spawnPoint(object.spawnId)>=0)++object.spawnId;
     if(!preparePrefabObject(object,selected_))return;
     objects_[static_cast<size_t>(count_)]=object;selected_=count_++;
     dirty_=true;reloadArmed_=false;remember();feedback_=L"Đã thêm · F: đưa vật thể vào giữa cảnh";
 }
 
+const wchar_t* SceneEditor::prepareErase(SelectionMask& removed,SelectionMask& hidden) const
+{
+    removed.fill(false);hidden.fill(false);
+    if(selected_<0)return L"Chọn đối tượng để xóa";
+    SelectionMask roots{};
+    for(int i=0;i<count_;++i)roots[i]=selectionRoot(i);
+    for(int i=0;i<count_;++i)
+    {
+        int root=i;
+        while(root>=0 && !roots[root])root=at(root).parent;
+        if(root<0)continue;
+        if(prefabDocument_ && i==0)return L"Không thể xóa gốc prefab";
+        if(gameplay(at(i).type))return L"Không thể xóa, ẩn hoặc nhân bản đối tượng gameplay";
+        if(at(root).type==Type::Island)hidden[root]=true;
+        else
+        {
+            if(at(i).type==Type::Island)return L"Nhóm chọn chứa đảo nền cố định";
+            removed[i]=true;
+        }
+    }
+    return nullptr;
+}
+
+const wchar_t* SceneEditor::eraseProblem() const
+{
+    SelectionMask removed{},hidden{};
+    return prepareErase(removed,hidden);
+}
+
 void SceneEditor::erase()
 {
     finishDrag();
-    if(selected_<0)return;
-    if(prefabDocument_ && selected_==0){feedback_=L"Không thể xóa gốc prefab";return;}
-    if(gameplay(at(selected_).type)) {feedback_=L"Không thể xóa, ẩn hoặc nhân bản đối tượng gameplay";return;}
-    for(int i=0;i<count_;++i)if(at(i).parent==selected_) {feedback_=L"Hãy gỡ các vật con khỏi nhóm trước khi xóa";return;}
-    if(objects_[static_cast<size_t>(selected_)].type==Type::Island)
+    SelectionMask removed{},hidden{};
+    if(const auto problem=prepareErase(removed,hidden)){feedback_=problem;return;}
+    bool erased=false,hid=false;
+    std::array<int,Config::Editor::MAX_OBJECTS> indices;
+    indices.fill(-1);
+    int remaining=0;
+    for(int i=0;i<count_;++i)
     {
-        objects_[static_cast<size_t>(selected_)].visible=false;
-        feedback_=L"Đã ẩn đảo nền · Có thể hiện lại ở thuộc tính";
+        erased=erased || removed[i];
+        hid=hid || (hidden[i] && at(i).visible);
+        if(!removed[i])indices[i]=remaining++;
     }
-    else
+    if(!erased && !hid){feedback_=L"Đã ẩn đảo nền · Có thể hiện lại ở thuộc tính";return;}
+
+    // Lập đủ ánh xạ trước khi dồn mảng để cha có chỉ số lớn hơn con vẫn được giữ đúng.
+    const int previousCount=count_;
+    int nextSelection=-1;
+    for(int i=0;i<previousCount;++i)if(indices[i]>=0)
     {
-        const auto* link=prefabLink(selected_);
-        if(link && prefabRoot(selected_)==selected_) {const auto id=link->id;prefabs_.erase(std::remove_if(prefabs_.begin(),prefabs_.end(),[&](const PrefabLink& value){return value.id==id;}),prefabs_.end());}
-        for(int i=selected_+1;i<count_;++i)objects_[static_cast<size_t>(i-1)]=objects_[static_cast<size_t>(i)];
-        for(int i=0;i<count_-1;++i)if(objects_[static_cast<size_t>(i)].parent>selected_)--objects_[static_cast<size_t>(i)].parent;
-        --count_;selected_=std::min(selected_,count_-1);feedback_=L"Đã xóa vật thể";
+        const int destination=indices[i];
+        objects_[destination]=objects_[i];
+        auto& object=objects_[destination];
+        if(hidden[i])object.visible=false;
+        if(object.parent>=0)object.parent=indices[object.parent];
+        if(i>=selected_ && nextSelection<0)nextSelection=destination;
     }
-    dirty_=true;reloadArmed_=false;remember();
+    count_=remaining;
+    for(int i=count_;i<previousCount;++i)objects_[i]={};
+    prefabs_.erase(std::remove_if(prefabs_.begin(),prefabs_.end(),[&](const PrefabLink& link){
+        return std::none_of(objects_.begin(),objects_.begin()+count_,[&](const Object& object){return object.prefabInstance==link.id;});
+    }),prefabs_.end());
+    selected_=nextSelection>=0?nextSelection:count_-1;
+    if(erased){selectionIds_.clear();anchorId_=selected_>=0?at(selected_).editorId:0;}
+    gizmo_={};colliderGizmo_={};dirty_=true;reloadArmed_=false;remember();
+    feedback_=erased?(hid?L"Đã xóa lựa chọn và ẩn đảo nền · Ctrl+Z: hoàn tác":L"Đã xóa lựa chọn cùng các nhánh con · Ctrl+Z: hoàn tác"):L"Đã ẩn đảo nền · Có thể hiện lại ở thuộc tính";
 }
 
 void SceneEditor::adjust(int field,float direction)
@@ -872,9 +1099,37 @@ void SceneEditor::adjust(int field,float direction)
 
 void SceneEditor::adjustProperty(int field,float direction)
 {
-    if(!propertyEditable(inspectorPage_,field)) {feedback_=L"Gameplay: chỉnh vị trí; đổi bậc tại điểm sinh";return;}
+    if(!propertyEditable(inspectorPage_,field)) {feedback_=L"Trường này không nhận số hoặc đang bị khóa";return;}
     if(inspectorPage_==0) {adjust(field,direction);return;}
+    if(inspectorPage_==Config::Studio::CAMERA_PAGE)
+    {
+        if(!std::isfinite(direction) || direction==0)return;
+        if(field==0)
+        {
+            auto settings=at(selected_).cameraFollow;
+            settings.enabled=!settings.enabled;setCameraFollow(settings);
+            return;
+        }
+        float value=0,minimum=0,maximum=0;
+        if(propertyNumber(inspectorPage_,field,value) && propertyNumberRange(inspectorPage_,field,minimum,maximum))
+            setPropertyNumber(inspectorPage_,field,std::clamp(value+direction*Config::Editor::POSITION_STEP,minimum,maximum));
+        return;
+    }
     finishDrag();if(selected_<0)return;
+    if(inspectorPage_==2 && selectionCount()>1)
+    {
+        if(!std::isfinite(direction) || direction==0)return;
+        if(field==0){setSelectedLightsEnabled(direction>0);return;}
+        if(groupLightField(field))
+        {
+            float step=Config::Editor::LIGHT_COLOR_STEP;
+            if(field==1)step=Config::Editor::LIGHT_POWER_STEP;
+            else if(field==2)step=Config::Editor::LIGHT_RANGE_STEP;
+            else if(field>=6)step=Config::Editor::POSITION_STEP;
+            changeSelectedLightNumber(field,direction*step,true);
+            return;
+        }
+    }
     auto& object=objects_[static_cast<size_t>(selected_)];
     if(inspectorPage_==5)
     {
@@ -924,6 +1179,25 @@ void SceneEditor::adjustProperty(int field,float direction)
     }
     else if(inspectorPage_==1)
     {
+        const auto& collider=object.collider;
+        const bool capsule=collider.kind==ColliderKind::Capsule;
+        if(worldScene_ && field==(capsule?3:7))
+        {
+            const auto next=static_cast<ColliderKind>((static_cast<int>(collider.kind)+(direction>0?1:2))%3);
+            setColliderShape(next,collider.radius,collider.height,collider.action);return;
+        }
+        if(worldScene_ && collider.kind==ColliderKind::Trigger && field==8)
+        {
+            const auto next=static_cast<TriggerAction>((static_cast<int>(collider.action)+(direction>0?1:2))%3);
+            setColliderShape(collider.kind,collider.radius,collider.height,next);return;
+        }
+        if(capsule && (field==1 || field==2))
+        {
+            float value=0,minimum=0,maximum=0;
+            if(std::isfinite(direction) && propertyNumber(1,field,value) && propertyNumberRange(1,field,minimum,maximum))
+                setPropertyNumber(1,field,std::clamp(value+direction*Config::Editor::CAPSULE_STEP,minimum,maximum));
+            return;
+        }
         if(field==0)object.collider.enabled=!object.collider.enabled;
         else if(field>=1 && field<=3)
         {
@@ -940,8 +1214,8 @@ void SceneEditor::adjustProperty(int field,float direction)
     else
     {
         if(field==0)object.light.enabled=!object.light.enabled;
-        else if(field==1)object.light.power=std::clamp(object.light.power+direction*.25f,0.0f,Config::Editor::MAX_LIGHT_POWER);
-        else if(field==2)object.light.range=std::clamp(object.light.range+direction,1.0f,Config::Editor::MAX_LIGHT_RANGE);
+        else if(field==1)object.light.power=std::clamp(object.light.power+direction*Config::Editor::LIGHT_POWER_STEP,0.0f,Config::Editor::MAX_LIGHT_POWER);
+        else if(field==2)object.light.range=std::clamp(object.light.range+direction*Config::Editor::LIGHT_RANGE_STEP,Config::Editor::MIN_LIGHT_RANGE,Config::Editor::MAX_LIGHT_RANGE);
         else if(field>=3 && field<=5)
         {
             float& value=coordinate(object.light.color,field-3);
@@ -1077,7 +1351,14 @@ int SceneEditor::pick(const Ray& ray,const CloudField& clouds) const
 void SceneEditor::writeData(std::ostream& out) const
 {
     out.imbue(std::locale::classic());
-    out<<"AIKA_DXLIB_SCENE "<<Config::Editor::FORMAT_VERSION<<' '<<count_<<' '<<worldScene_<<'\n'<<std::setprecision(9);
+    const bool markers=std::any_of(objects_.begin(),objects_.begin()+count_,[](const Object& object){return sceneMarker(object.type);});
+    const auto end=objects_.begin()+count_;
+    const bool followCameras=std::any_of(objects_.begin(),end,[](const Object& object){return !(object.cameraFollow==Camera::FollowSettings{});});
+    const bool colliderShapes=followCameras || std::any_of(objects_.begin(),end,[](const Object& object){return !object.collider.sameShape(Collider{});});
+    const bool animators=colliderShapes || std::any_of(objects_.begin(),end,[](const Object& object){return !(object.animator==Animator{});});
+    const bool animations=animators || std::any_of(objects_.begin(),end,[](const Object& object){return object.modelAnimation>=0;});
+    out<<"AIKA_DXLIB_SCENE "<<(followCameras?17:colliderShapes?16:animators?15:animations?14:markers?13:12)
+        <<' '<<count_<<' '<<worldScene_<<'\n'<<std::setprecision(9);
     for(int i=0;i<count_;++i)
     {
         const auto& o=at(i);
@@ -1094,7 +1375,20 @@ void SceneEditor::writeData(std::ostream& out) const
             <<' '<<o.surface.emission<<' '<<o.surface.effect<<' '<<o.surface.speed
             <<' '<<std::quoted(std::filesystem::path(o.surface.texture.data()).generic_u8string())
             <<' '<<o.surface.uv[0]<<' '<<o.surface.uv[1]<<' '<<o.surface.uv[2]<<' '<<o.surface.uv[3]
-            <<' '<<std::quoted(std::filesystem::path(o.material.data()).generic_u8string())<<' '<<o.surface.alphaMode<<' '<<o.surface.alphaCutoff<<' '<<o.surface.opacity<<' '<<o.prefabInstance<<' '<<o.prefabNode<<'\n';
+            <<' '<<std::quoted(std::filesystem::path(o.material.data()).generic_u8string())<<' '<<o.surface.alphaMode<<' '<<o.surface.alphaCutoff<<' '<<o.surface.opacity<<' '<<o.prefabInstance<<' '<<o.prefabNode;
+        if(markers && sceneMarker(o.type))out<<' '<<o.portalScene<<' '<<o.spawnId;
+        if(animations)out<<' '<<o.modelAnimation;
+        if(animators)
+        {
+            out<<' '<<o.animator.enabled<<' '<<o.animator.blend;
+            for(int clip:o.animator.clips)out<<' '<<clip;
+        }
+        if(colliderShapes)
+            out<<' '<<static_cast<int>(o.collider.kind)<<' '<<static_cast<int>(o.collider.action)
+                <<' '<<o.collider.radius<<' '<<o.collider.height;
+        if(followCameras)
+            out<<' '<<o.cameraFollow.enabled<<' '<<o.cameraFollow.distance<<' '<<o.cameraFollow.height<<' '<<o.cameraFollow.rate;
+        out<<'\n';
     }
     out<<"CROW_PREFAB_LINKS 1 "<<prefabs_.size()<<'\n';
     for(const auto& link:prefabs_)out<<link.id<<' '<<std::quoted(std::filesystem::path(link.path).generic_u8string())<<' '<<std::quoted(link.stamp)<<' '<<link.base->version<<' '<<std::quoted(link.base->text)<<'\n';
@@ -1146,12 +1440,13 @@ bool SceneEditor::readData(std::istream& in,bool resolveMaterials,bool allowLink
         if(valid && version>=5)valid=static_cast<bool>(in>>world) && (world==0 || world==1);
         if(!world)valid=valid && count>=static_cast<int>(Config::ENVIRONMENT_SITES.size());
         std::array<bool,Config::ENVIRONMENT_SITES.size()> sites{};
+        std::array<bool,Config::Editor::MAX_SPAWN_POINTS> spawns{};
         std::array<bool,Config::STAIR_COUNT> courseClouds{};int playerStarts=0,gameplayCount=0,followCameras=0,seas=0;
         for(int i=0;valid && i<count;++i)
         {
             auto& o=candidate[static_cast<size_t>(i)];int type=-1,visible=-1;
             valid=static_cast<bool>(in>>type>>o.site>>o.anchor>>o.offset.x>>o.offset.y>>o.offset.z>>o.yaw>>o.scale>>visible);
-            valid=valid && type>=0 && type<=static_cast<int>(version==1?Type::Cloud:version<4?Type::Group:version<5?Type::PlayerStart:version<6?Type::Camera:Type::Sea) && (visible==0 || visible==1) &&
+            valid=valid && type>=0 && type<=static_cast<int>(version==1?Type::Cloud:version<4?Type::Group:version<5?Type::PlayerStart:version<6?Type::Camera:version<13?Type::Sea:Type::Spawn) && (visible==0 || visible==1) &&
                 o.anchor>=(version<5?0:-1) && o.anchor<Config::STAIR_COUNT && std::isfinite(o.offset.x) && std::isfinite(o.offset.y) && std::isfinite(o.offset.z) &&
                 std::abs(o.offset.x)<=Config::Editor::MAX_OFFSET && std::abs(o.offset.y)<=Config::Editor::MAX_OFFSET && std::abs(o.offset.z)<=Config::Editor::MAX_OFFSET &&
                 std::isfinite(o.yaw) && std::abs(o.yaw)<=360 && std::isfinite(o.scale) && o.scale>=Config::Editor::MIN_SCALE && o.scale<=Config::Editor::MAX_SCALE;
@@ -1178,7 +1473,7 @@ bool SceneEditor::readData(std::istream& in,bool resolveMaterials,bool allowLink
                     vectorRange(o.collider.half,Config::Editor::MIN_COLLIDER_HALF,Config::Editor::MAX_COLLIDER_HALF) &&
                     vectorRange(o.collider.center,-Config::Editor::MAX_OFFSET,Config::Editor::MAX_OFFSET) &&
                     vectorRange(o.light.center,-Config::Editor::MAX_OFFSET,Config::Editor::MAX_OFFSET) &&
-                    vectorRange(o.light.color,0,1) && range(o.light.power,0,Config::Editor::MAX_LIGHT_POWER) && range(o.light.range,1,Config::Editor::MAX_LIGHT_RANGE);
+                    vectorRange(o.light.color,0,1) && range(o.light.power,0,Config::Editor::MAX_LIGHT_POWER) && range(o.light.range,Config::Editor::MIN_LIGHT_RANGE,Config::Editor::MAX_LIGHT_RANGE);
                 o.collider.enabled=solid==1;o.light.enabled=light==1;
                 if(!valid)break;
             }
@@ -1233,6 +1528,45 @@ bool SceneEditor::readData(std::istream& in,bool resolveMaterials,bool allowLink
             if(version>=11) {valid=static_cast<bool>(in>>o.surface.opacity) && std::isfinite(o.surface.opacity) && o.surface.opacity>=0 && o.surface.opacity<=1;if(!valid)break;}
             if(version>=12) {valid=static_cast<bool>(in>>o.prefabInstance>>o.prefabNode) && o.prefabInstance<=Config::Editor::PREFAB_ID_MAX && o.prefabNode<=Config::Editor::PREFAB_ID_MAX;if(!valid)break;}
             o.type=static_cast<Type>(type);o.visible=visible==1;
+            if(sceneMarker(o.type))
+            {
+                valid=world && allowLinks && o.prefabInstance==0 && o.prefabNode==0 &&
+                    !o.collider.enabled && !o.light.enabled && !o.behaviour.enabled && !o.material[0] && !o.surface.texture[0] &&
+                    static_cast<bool>(in>>o.portalScene>>o.spawnId) && o.portalScene>=-1 &&
+                    o.portalScene<Config::Editor::MAX_PROJECT_SCENES && o.spawnId>=0 && o.spawnId<Config::Editor::MAX_SPAWN_POINTS;
+                if(valid && o.type==Type::Spawn)
+                {
+                    valid=o.portalScene==-1 && !spawns[o.spawnId];spawns[o.spawnId]=true;
+                }
+                if(!valid)break;
+            }
+            if(version>=14)
+            {
+                valid=static_cast<bool>(in>>o.modelAnimation) && o.modelAnimation>=-1 &&
+                    o.modelAnimation<Config::Editor::MAX_MODEL_ANIMATIONS && (o.type==Type::Model || o.modelAnimation==-1);
+                if(!valid)break;
+            }
+            if(version>=15)
+            {
+                valid=static_cast<bool>(in>>o.animator.enabled>>o.animator.blend);
+                for(auto& clip:o.animator.clips)if(!(in>>clip)){valid=false;break;}
+                if(!valid || !o.animator.valid() || (o.type!=Type::Model && !(o.animator==Animator{}))){valid=false;break;}
+            }
+            if(version>=16)
+            {
+                int kind=0,action=0;
+                valid=static_cast<bool>(in>>kind>>action>>o.collider.radius>>o.collider.height);
+                o.collider.kind=static_cast<ColliderKind>(kind);o.collider.action=static_cast<TriggerAction>(action);
+                if(!valid || !o.collider.validShape() || ((!world || sceneMarker(o.type) || gameplay(o.type) || o.type==Type::Island) &&
+                    !o.collider.sameShape(Collider{}))){valid=false;break;}
+            }
+            if(version>=17)
+            {
+                auto& camera=o.cameraFollow;
+                valid=static_cast<bool>(in>>camera.enabled>>camera.distance>>camera.height>>camera.rate) && camera.valid() &&
+                    ((world && o.type==Type::Camera) || camera==Camera::FollowSettings{});
+                if(!valid)break;
+            }
             if(world && (o.type==Type::Island || gameplay(o.type) || o.anchor!=-1)) {valid=false;break;}
             if(o.type==Type::Island)
             {
@@ -1355,21 +1689,25 @@ void SceneEditor::update(const Input& input,float dt,const CloudField& clouds,co
     }
     if(input.leftPressed() && viewport && !input.rightHeld() && !input.middleHeld())
         {
-            const int face=externalUi_ && tool_==Tool::Collider?colliderFaceAt(x,y):-1;
+            const int face=externalUi_ && !input.controlHeld() && tool_==Tool::Collider?colliderFaceAt(x,y):-1;
             if(face>=0)beginColliderDrag(face,ray);
-            const int axis=face<0 && externalUi_ && tool_!=Tool::Select?gizmoAxisAt(x,y):-1;
-            if(axis>=0) {if(tool_==Tool::Move)beginAxisDrag(axis,ray);else beginPropertyDrag(axis,ray,x,y);}
+            const int axis=face<0 && externalUi_ && !input.controlHeld() && tool_!=Tool::Select?gizmoAxisAt(x,y):-1;
+            if(axis>=0) {if(tool_==Tool::Move)beginAxisDrag(axis,ray);else beginPropertyDrag(axis,ray,x,y,clouds);}
             const int hit=axis>=0 || face>=0?-1:pick(ray,clouds);
             if(hit>=0)
             {
-                select(hit);Vec3 position;
+                if(externalUi_ && input.controlHeld()){toggleSelected(hit);return;}
+                const bool groupDrag=externalUi_ && moveTool() && selectionCount()>1 && isSelected(hit);
+                if(!groupDrag)select(hit);
+                Vec3 position;
                 if(externalUi_ && input.leftDoublePressed())focus=true;
                 else if((!externalUi_ || moveTool()) && propertyEditable(0,0) && propertyEditable(0,2) && this->position(at(hit),clouds,clouds.renderTime(),position) && std::abs(ray.direction.y)>0.0001f)
                 {
                     const float t=(position.y-ray.origin.y)/ray.direction.y;
-                    if(t>0)
+                    if(t>0 && beginGroupMove())
                     {
                         dragPlane_=position.y;dragStart_={ray.origin.x+t*ray.direction.x,position.y,ray.origin.z+t*ray.direction.z};
+                        axisSnapOrigin_=position;
                         dragOffset_=at(hit).offset;dragTool_=Tool::Move;dragging_=true;dragChanged_=false;
                     }
                 }
@@ -1408,27 +1746,25 @@ void SceneEditor::update(const Input& input,float dt,const CloudField& clouds,co
             const float t=(dragPlane_-ray.origin.y)/ray.direction.y;
             if(t>0) {delta={ray.origin.x+t*ray.direction.x-dragStart_.x,0,ray.origin.z+t*ray.direction.z-dragStart_.z};valid=true;}
         }
-        if(valid)
+        if(valid && selectionCount()>1)
         {
-            if(object.parent>=0)
+            if(input.sprintHeld() && dragAxis_<0 && (delta.x!=0 || delta.z!=0))
             {
-                const auto& parent=at(object.parent);
-                const auto xAxis=transformVector(parent,{1,0,0}),yAxis=transformVector(parent,{0,1,0}),zAxis=transformVector(parent,{0,0,1});
-                const float square=worldScale(parent)*worldScale(parent);
-                delta={(delta.x*xAxis.x+delta.y*xAxis.y+delta.z*xAxis.z)/square,
-                    (delta.x*yAxis.x+delta.y*yAxis.y+delta.z*yAxis.z)/square,(delta.x*zAxis.x+delta.y*zAxis.y+delta.z*zAxis.z)/square};
+                delta.x=std::round((axisSnapOrigin_.x+delta.x)/Config::Editor::GRID)*Config::Editor::GRID-axisSnapOrigin_.x;
+                delta.z=std::round((axisSnapOrigin_.z+delta.z)/Config::Editor::GRID)*Config::Editor::GRID-axisSnapOrigin_.z;
             }
-            // Cắt cùng một tỉ lệ cho cả vector để không lệch trục thế giới ở biên nhóm.
+            if(applyGroupMove(delta,true)==MoveResult::Moved)
+            {
+                dragChanged_=true;dirty_=true;reloadArmed_=false;
+            }
+        }
+        else if(valid)
+        {
+            delta=localMoveDelta(object.parent,delta);
             if(dragAxis_>=0)
             {
-                float fraction=1;
-                const float starts[]={dragOffset_.x,dragOffset_.y,dragOffset_.z},steps[]={delta.x,delta.y,delta.z};
-                for(int component=0;component<3;++component)
-                {
-                    if(steps[component]>0)fraction=std::min(fraction,(Config::Editor::MAX_OFFSET-starts[component])/steps[component]);
-                    else if(steps[component]<0)fraction=std::min(fraction,(-Config::Editor::MAX_OFFSET-starts[component])/steps[component]);
-                }
-                fraction=std::clamp(fraction,0.0f,1.0f);delta={delta.x*fraction,delta.y*fraction,delta.z*fraction};
+                const float fraction=static_cast<float>(allowedMoveFraction(dragOffset_,delta));
+                delta={delta.x*fraction,delta.y*fraction,delta.z*fraction};
             }
             float px=dragOffset_.x+delta.x,py=dragOffset_.y+delta.y,pz=dragOffset_.z+delta.z;
             if(input.sprintHeld() && dragAxis_<0) {px=std::round(px/Config::Editor::GRID)*Config::Editor::GRID;pz=std::round(pz/Config::Editor::GRID)*Config::Editor::GRID;}

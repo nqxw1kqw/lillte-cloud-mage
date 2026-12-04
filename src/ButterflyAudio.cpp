@@ -9,7 +9,7 @@ bool ButterflyAudio::check(int result)
 {
     if (result != -1) return true;
     if (errorCount_++ == 0)
-        OutputDebugStringW(L"Âm miền bướm không khả dụng; game tiếp tục chạy.\n");
+        OutputDebugStringW(L"Nhạc Dream Core không khả dụng; game tiếp tục chạy.\n");
     return false;
 }
 
@@ -44,7 +44,7 @@ void ButterflyAudio::update(float dt, float journeyAmount, int supportCloud, boo
         return;
     }
     // Không dùng nghịch đảo âm nước: rời đại dương ở bậc 40 không phải quay về miền bướm.
-    const float target = supportCloud >= 0 && supportCloud < Config::Ocean::FIRST_STAIR - 1
+    const float target = Config::inButterflyRegion(supportCloud)
         ? 1.0f - std::clamp(journeyAmount, 0.0f, 1.0f) : 0.0f;
     const float delta = std::clamp(dt, 0.0f, Config::MAX_DT) / Config::ButterflySound::FADE_SECONDS;
     gain_ += std::clamp(target - gain_, -delta, delta);

@@ -65,6 +65,7 @@ namespace
         {
         case Field::Shader:return &object.surface.shader;
         case Field::AlphaMode:return &object.surface.alphaMode;
+        case Field::ModelAnimation:return &object.modelAnimation;
         default:return nullptr;
         }
     }
@@ -85,7 +86,13 @@ bool PrefabOverrides::changed(const SceneEditor::Object& local,const SceneEditor
 {
     if(field< Field::Visual || field>=Field::PropertyCount)return false;
     if(root && field>=Field::PositionX && field<=Field::PositionZ)return false;
-    if(field>=Field::Shader && (local.material[0] || base.material[0]))return false;
+    if(field>=Field::Shader && field<=Field::Opacity && (local.material[0] || base.material[0]))return false;
+    if((field==Field::ModelAnimation || field==Field::Animator) &&
+        (local.type!=SceneEditor::Type::Model || base.type!=local.type || local.model!=base.model))return false;
+    if(field==Field::Animator)return !(local.animator==base.animator);
+    if(field==Field::CameraFollow)return local.type==SceneEditor::Type::Camera && base.type==local.type &&
+        !(local.cameraFollow==base.cameraFollow);
+    if(field==Field::ColliderShape)return !local.collider.sameShape(base.collider);
     if(field==Field::Visual)return local.type!=base.type || std::wcscmp(local.model.data(),base.model.data())!=0;
     if(const auto* value=number(local,field))return *value!=*number(base,field);
     if(const auto* value=boolean(local,field))return *value!=*boolean(base,field);
@@ -96,12 +103,22 @@ bool PrefabOverrides::changed(const SceneEditor::Object& local,const SceneEditor
 
 bool PrefabOverrides::copy(SceneEditor::Object& target,const SceneEditor::Object& source,Field field)
 {
+    if((field==Field::ModelAnimation || field==Field::Animator) &&
+        (target.type!=SceneEditor::Type::Model || target.model!=source.model))return false;
     if(auto* value=number(target,field)){*value=*number(source,field);return true;}
     if(auto* value=boolean(target,field)){*value=*boolean(source,field);return true;}
     if(auto* value=integer(target,field)){*value=*integer(source,field);return true;}
     switch(field)
     {
-    case Field::Visual:target.type=source.type;target.model=source.model;return true;
+    case Field::Visual:target.type=source.type;target.model=source.model;target.modelAnimation=source.modelAnimation;
+        target.animator=source.animator;target.cameraFollow=source.cameraFollow;return true;
+    case Field::Animator:target.animator=source.animator;return true;
+    case Field::CameraFollow:
+        if(target.type!=SceneEditor::Type::Camera || source.type!=target.type)return false;
+        target.cameraFollow=source.cameraFollow;return true;
+    case Field::ColliderShape:
+        target.collider.kind=source.collider.kind;target.collider.action=source.collider.action;
+        target.collider.radius=source.collider.radius;target.collider.height=source.collider.height;return true;
     case Field::Name:target.name=source.name;return true;
     case Field::ScriptClass:target.behaviour.className=source.behaviour.className;return true;
     case Field::Material:target.material=source.material;target.surface=source.surface;return true;
@@ -163,6 +180,10 @@ const wchar_t* PrefabOverrides::label(Field field)
     case Field::ScriptEnabled:return L"Bật script";
     case Field::Shader:return L"Shader";
     case Field::AlphaMode:return L"Chế độ ảnh";
+    case Field::ModelAnimation:return L"Clip hoạt ảnh";
+    case Field::Animator:return L"Animator";
+    case Field::CameraFollow:return L"Camera bám mục tiêu";
+    case Field::ColliderShape:return L"Loại va chạm";
     case Field::Name:return L"Tên đối tượng";
     case Field::ScriptClass:return L"Lớp script";
     case Field::Material:return L"Liên kết vật liệu";
@@ -181,6 +202,32 @@ void PrefabOverrides::valueText(const SceneEditor::Object& object,Field field,wc
     if(const auto* value=boolean(object,field)){wcscpy_s(output,length,*value?L"Có":L"Không");return;}
     if(field==Field::Shader){wcscpy_s(output,length,object.surface.shader?L"Không đèn":L"Gốc");return;}
     if(field==Field::AlphaMode){wcscpy_s(output,length,object.surface.alphaMode==2?L"Trong suốt":object.surface.alphaMode==1?L"Cắt nền":L"Đặc");return;}
+    if(field==Field::ModelAnimation)
+    {
+        if(object.modelAnimation<0)wcscpy_s(output,length,L"Dừng");
+        else swprintf_s(output,length,L"%d",object.modelAnimation+1);
+        return;
+    }
+    if(field==Field::Animator)
+    {
+        if(object.animator.enabled)swprintf_s(output,length,L"%.2f s",static_cast<double>(object.animator.blend));
+        else wcscpy_s(output,length,L"Tắt");
+        return;
+    }
+    if(field==Field::CameraFollow)
+    {
+        if(object.cameraFollow.enabled)swprintf_s(output,length,L"%.2g / %.2g / %.2g",
+            static_cast<double>(object.cameraFollow.distance),static_cast<double>(object.cameraFollow.height),
+            static_cast<double>(object.cameraFollow.rate));
+        else wcscpy_s(output,length,L"Cố định");
+        return;
+    }
+    if(field==Field::ColliderShape)
+    {
+        using Kind=SceneEditor::ColliderKind;
+        wcscpy_s(output,length,object.collider.kind==Kind::Capsule?L"Capsule":object.collider.kind==Kind::Trigger?L"Trigger":L"Hộp");
+        return;
+    }
     if(field==Field::Visual)
     {
         const wchar_t* value=L"Không";

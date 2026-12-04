@@ -1,5 +1,6 @@
 ﻿#include "Render.h"
 #include "OceanRender.h"
+#include "ButterflyLod.h"
 #include "StudioText.h"
 
 #include <algorithm>
@@ -103,6 +104,8 @@ struct Render::SeaShader
 struct Render::OpeningScene
 {
     int logoGraph=-1,gameTitleGraph=-1;
+    struct Panel {int graph=-1,width=0,height=0;};
+    std::array<Panel,Config::Opening::STORY_PANELS.size()> panels{};
 };
 
 struct Render::SceneLighting
@@ -140,6 +143,11 @@ struct Render::DreamScene
 {
     struct Glow {Vec3 position;size_t palette;float size,alpha;};
     int sprite=-1,glowCount=0;
+    std::array<int,Config::Dream::LANDMARK_COUNT> models{};
+    int seatFrame=-1, watcherClip=-1;
+    MATRIX seatRest{};
+    float watcherDuration=0;
+    DreamScene() { models.fill(-1); }
     std::array<Glow,Config::Dream::MAX_GLOWS> glows{};
     std::array<VERTEX3D,(Config::Dream::MAX_GLOWS+Config::Dream::MAX_MOTES+Config::Dream::MAX_WISPS)*6> vertices{};
 };
@@ -344,7 +352,8 @@ Render::InitError Render::init(CloudField& clouds, bool deferred,bool worldOnly)
 
     loadFonts();
     if(!worldOnly)initOpeningScene();
-    if (fontHud_ == -1 || fontMsg_ == -1 || fontMsgSmall_ == -1 || fontCaption_==-1 || fontMetric_==-1 || fontJapaneseTitle_==-1 || fontJapaneseMsg_==-1)
+    if (fontHud_ == -1 || fontMsg_ == -1 || fontMsgSmall_ == -1 || fontCaption_==-1 || fontMetric_==-1 ||
+        fontJapaneseTitle_==-1 || fontJapaneseMsg_==-1 || fontVietnamese_==-1)
     {
         ErrorLogAdd(L"Không tạo được font.\n");
         return InitError::Font;
@@ -446,6 +455,7 @@ Render::InitError Render::advanceLoading(CloudField& clouds)
     else if (loadingStep_==18) initEnvironmentScene();
     else if (loadingStep_==19) ok=initRestIsland();
     else if (loadingStep_==20) {ocean_=std::make_unique<OceanRender>();ok=ocean_->load();}
+    else if (loadingStep_==21) ok=loadDreamLandmarks();
     if (!ok) { loadingError_=InitError::Models;return loadingError_; }
     ++loadingStep_;
     return InitError::None;
@@ -645,7 +655,7 @@ void Render::loadFonts()
     for (const wchar_t* pattern : patterns)
     {
         wchar_t search[260];
-        swprintf_s(search, L"%s%s", Config::FONT_DIR, pattern);
+        swprintf_s(search, gameString(L"%s%s"), Config::FONT_DIR, pattern);
         WIN32_FIND_DATAW fd{};
         HANDLE h = FindFirstFileW(search, &fd);
         if (h == INVALID_HANDLE_VALUE)
@@ -694,7 +704,7 @@ void Render::loadFonts()
 
 void Render::rebuildFonts()
 {
-    for (int* f : { &fontHud_, &fontMsg_, &fontMsgSmall_, &fontCaption_, &fontMetric_, &fontJapaneseCaption_, &fontJapaneseHud_, &fontJapaneseTitle_, &fontJapaneseMsg_ })
+    for (int* f : { &fontHud_, &fontMsg_, &fontMsgSmall_, &fontCaption_, &fontMetric_, &fontJapaneseCaption_, &fontJapaneseHud_, &fontJapaneseTitle_, &fontJapaneseMsg_, &fontVietnamese_ })
     {
         if (*f != -1)
         {
@@ -713,7 +723,9 @@ void Render::rebuildFonts()
     fontJapaneseTitle_=createFont(japanese,Config::Opening::GAME_TITLE_FONT_SIZE,4);
     fontJapaneseMsg_=createFont(japanese,Config::FONT_SIZE_MSG,4);
     check(fontJapaneseCaption_,L"Font Nhật cho Studio");check(fontJapaneseHud_,L"Font tiêu đề Nhật cho Studio");
-    fontMetric_ = createFont(fontFace_, Config::Ui::METRIC_SIZE, 5);
+    fontMetric_ = createFont(Config::STUDIO_FONT_FACE, Config::Ui::METRIC_SIZE, 8);
+    fontVietnamese_=createFont(Config::STUDIO_FONT_FACE,Config::FONT_SIZE_HUD,4);
+    check(fontVietnamese_,L"Font Việt cho bộ chọn ngôn ngữ");
 
 }
 
@@ -786,6 +798,8 @@ void Render::shutdown()
     }
     if(dream_)
     {
+        for (int model : dream_->models)
+            if (model >= 0) check(MV1DeleteModel(model), L"Dọn mô hình Dream Core");
         if(dream_->sprite>=0)check(DeleteGraph(dream_->sprite),L"Dọn quầng sáng miền mơ");
         dream_.reset();
     }
@@ -802,6 +816,7 @@ void Render::shutdown()
     {
         if (openingScene_->logoGraph != -1) check(DeleteGraph(openingScene_->logoGraph), L"Xóa ảnh logo 4CrownStudio");
         if (openingScene_->gameTitleGraph != -1) check(DeleteGraph(openingScene_->gameTitleGraph), L"Xóa ảnh tên game");
+        for(auto& panel:openingScene_->panels)if(panel.graph>=0)check(DeleteGraph(panel.graph),L"Xóa khung truyện mở đầu");
         openingScene_.reset();
     }
     if (shadowMap_ != -1)
@@ -824,6 +839,8 @@ void Render::shutdown()
         characterVisual_.reset();characterStyleReady_=false;
     }
     if(sourceWhiteGraph_>=0) {check(DeleteGraph(sourceWhiteGraph_),L"Dọn texture trung tính");sourceWhiteGraph_=-1;}
+    butterflyLod_.reset();
+    distantButterfliesDrawn_=0;
     if (butterflyModel_ != -1)
     {
         check(MV1DeleteModel(butterflyModel_), L"Xóa model bướm");
@@ -877,7 +894,7 @@ void Render::shutdown()
     cloudSurfaceMesh_.reset();
     cloudPuffs_.reset();
     if(!transparentPass_)environmentVisible_.fill(false);
-    for (int* f : { &fontHud_, &fontMsg_, &fontMsgSmall_, &fontCaption_, &fontMetric_, &fontJapaneseCaption_, &fontJapaneseHud_, &fontJapaneseTitle_, &fontJapaneseMsg_ })
+    for (int* f : { &fontHud_, &fontMsg_, &fontMsgSmall_, &fontCaption_, &fontMetric_, &fontJapaneseCaption_, &fontJapaneseHud_, &fontJapaneseTitle_, &fontJapaneseMsg_, &fontVietnamese_ })
     {
         if (*f != -1)
         {
@@ -939,12 +956,15 @@ void Render::beginFrame(const Camera& camera)
     applyCamera(camera);
 }
 
-void Render::drawWorld(const Player& player, const CloudField& clouds, const Camera& camera, const LandingMarker& marker,int progress,bool guides,float oceanBlend)
+void Render::drawWorld(const Player& player, const CloudField& clouds, const Camera& camera, const LandingMarker& marker,int progress,bool guides,float oceanBlend,const EnvironmentRegion* environment)
 {
     transparentPass_=false;transparentSurface_=nullptr;syncSceneTextures();
     butterflyDraws_=0;
     butterflyPoseUpdates_=0;
+    distantButterfliesDrawn_=0;
     dreamGlowDraws_=0;dreamMoteDraws_=0;dreamWispDraws_=0;
+    dreamLandmarkDraws_=0;
+    environmentVisible_.fill(false);
     if(dream_)dream_->glowCount=0;
     const auto& settings=devSettings();
     const double sampleTime = clouds.renderTime();
@@ -954,34 +974,55 @@ void Render::drawWorld(const Player& player, const CloudField& clouds, const Cam
     const bool freeEditor=editor_ && editor_->open() && !gameCameraPreview_;
     oceanState_=EnvironmentRegion::sample(clouds,freeEditor?camera.target():player.position(),editor_?editor_->seaLevel():Config::SEA_Y,freeEditor?-1.0f:oceanBlend);
     oceanState_.observer=player.position();
+    if(environment)environment->applyEncounter(oceanState_,clouds,fxTime);
     if(progress<0)progress=player.supportingCloud();
-    const bool showButterflies=settings.butterflies && (settings.region==1 || progress<settings.lastStair ||
+    const bool showButterflies=settings.butterflies && (settings.region==1 || (environment && environment->dreamAmount()>0) || (player.courseCloud()>=settings.firstStair-1 && player.courseCloud()<settings.lastStair) ||
         (player.supportingCloud()==Config::Ocean::FIRST_STAIR-1 && oceanState_.amount<Config::Ocean::SEA_HIDE_AMOUNT));
     dreamRegionWeight_=showButterflies && settings.region!=2 &&
-        (settings.region==1 || progress>=settings.firstStair-1) ? 1-oceanState_.amount : 0;
+        (settings.region==1 || (environment && environment->dreamAmount()>0) || player.courseCloud()>=settings.firstStair-1) ? (environment?environment->dreamAmount():1-oceanState_.amount) : 0;
     updateSkyAndLighting(player.position(), camera, fxTime);
     applyOceanLighting();
     updateStudioLights(clouds,camera);
     renderShadowPasses(player, clouds, camera);
     check(SetFogEnable(settings.fog?TRUE:FALSE),L"Sương môi trường theo thiết lập");
-    drawEnvironment(editor_ && editor_->open()?camera.target():player.position(), camera, fxTime);
+    const Vec3 environmentFocus = freeEditor ? camera.target() : player.position();
+    const bool dreamStage=Config::inButterflyRegion(player.courseCloud());
+    const float dreamVisibility=environment?environment->dreamAmount():dreamStage?1-oceanState_.amount:0.f;
+    const bool showGenericScenery=freeEditor || (!dreamStage && dreamVisibility<=0);
+    const bool showEnvironmentIslands=settings.islands && showGenericScenery;
+    const float landmarkOpacity=settings.islands && settings.region!=2?dreamVisibility:0.f;
+    drawSky(environmentFocus, camera, fxTime);
+    if (landmarkOpacity > 0) drawDreamWatcher(clouds, player.position(), fxTime, landmarkOpacity);
+    drawSea(environmentFocus, fxTime);
     if(ocean_)check(ocean_->background(oceanState_,camera,fxTime,sceneLighting_?sceneLighting_->night:0,currentHour_,sceneWidth(),sceneHeight())?0:-1,L"Nền nước của miền đại dương");
-    if(settings.islands) drawEnvironmentScene(clouds,player,camera);
+    if(showEnvironmentIslands) drawEnvironmentScene(clouds,player,camera);
+    if (landmarkOpacity > 0) drawDreamLandmarks(clouds, player.position(), fxTime, landmarkOpacity);
     check(SetUseLighting(FALSE), L"SetUseLighting(FALSE) (model)");
     drawClouds(clouds, editor_ && editor_->open()?camera.target():player.position());
-    if(settings.scenery) drawSceneryClouds(clouds, camera, false);
+    if(settings.scenery && showGenericScenery) drawSceneryClouds(clouds, camera, false);
     drawCharacterShadow(player,clouds);
     drawWitch(player);
     if(showButterflies)
-        {drawButterflies(clouds, player.position());drawMothRegion(clouds, player);}
-    if(settings.scenery) drawSceneryClouds(clouds, camera, true);
+    {
+        if(butterflyLod_)
+        {
+            const float focalPixels=sceneHeight()/(2*std::tan(Config::CAMERA_FOV_DEG*PI_F/360));
+            butterflyLod_->begin(sampleTime,viewPlanes_[0],focalPixels,dreamAmount_,
+                                 settings.region==1 || oceanState_.amount<=0);
+        }
+        drawButterflies(clouds,player.position());
+        drawMothRegion(clouds,player);
+        flushButterflyLod(fxTime);
+    }
+    if(settings.scenery && showGenericScenery) drawSceneryClouds(clouds, camera, true);
     drawEditorObjects(clouds);
     drawDreamAtmosphere(clouds,player,camera,fxTime);
     if(ocean_){check(ocean_->life(oceanState_,camera,fxTime,sceneLighting_?sceneLighting_->night:0)?0:-1,L"Sinh vật trong miền đại dương");oceanFishDraws_=ocean_->fishDraws();}
     // Viền thuộc cảnh 3D để mây che được và cùng nhận sương, nước, hậu kỳ.
     if(guides && (!editor_ || !editor_->open() || gameCameraPreview_)) drawStepSignals(player,clouds);
-    drawTransparentWorld(&player,clouds,camera);
-    drawLandingMarker(marker);
+    if(environment && (!editor_ || !editor_->open()))drawEncounter(*environment,clouds);
+    drawTransparentWorld(&player,clouds,camera,showEnvironmentIslands);
+    if constexpr(Config::LANDING_MARKER_ENABLED)drawLandingMarker(marker);
     check(SetUseLighting(TRUE), L"SetUseLighting(TRUE) (model)");
     if(settings.collisions) drawDeveloperGeometry(player,clouds);
     if(editor_ && editor_->open() && !gameCameraPreview_)drawEditorSelection(clouds);
@@ -1014,7 +1055,17 @@ void Render::initEditorMeshes()
     cloud.canopy({-1.5f,.2f,0,1.6f,1.1f,1.4f,0xe6e5fa});
     cloud.canopy({1.4f,.4f,0,1.5f,1.2f,1.4f,0xf2eefb});
     editorMeshes_->meshes[4].block(0,0,0,1,1,1,Config::Studio::ACCENT);
-    for(auto& mesh:editorMeshes_->meshes)mesh.world.resize(mesh.local.size());
+    for(auto& mesh:editorMeshes_->meshes)
+    {
+        // Phép chiếu UV cục bộ chỉ phụ thuộc hình gốc của mesh.
+        for(auto& vertex:mesh.local)
+        {
+            const auto uv=surfaceUv({vertex.pos.x,vertex.pos.y,vertex.pos.z},
+                                    {vertex.norm.x,vertex.norm.y,vertex.norm.z},defaultSurface_);
+            vertex.u=uv[0];vertex.v=uv[1];
+        }
+        mesh.world.resize(mesh.local.size());
+    }
 }
 
 const SceneEditor::Surface& Render::surfaceFor(SceneEditor::Type type,int anchor) const
@@ -1040,62 +1091,197 @@ Vec3 Render::surfaceColor(Vec3 source,const SceneEditor::Surface& material,Vec3 
         std::clamp((source.z/shade+material.emission)*material.tint.z,0.0f,1.0f)};
 }
 
+SceneEditor::PlacementBounds Render::placementBounds()
+{
+    SceneEditor::PlacementBounds bounds{};
+    if(!editor_ || !editorMeshes_)return bounds;
+    syncStudioModels();
+    using Type=SceneEditor::Type;
+    for(int i=0;i<editor_->count();++i)
+    {
+        const auto type=editor_->at(i).type;
+        if(type==Type::Model)
+        {
+            const auto& model=studioModels_[i];
+            if(model.handle>=0)
+            {
+                const auto& source=*model.source;
+                if(source.half.x>0 || source.half.y>0 || source.half.z>0)
+                    bounds[i]={true,source.half,source.center};
+            }
+        }
+        else if(type>=Type::Tree && type<=Type::Cloud)
+        {
+            const auto& vertices=editorMeshes_->meshes[static_cast<size_t>(type)-1].local;
+            if(vertices.empty())continue;
+            auto low=vertices.front().pos,high=low;
+            for(const auto& vertex:vertices)
+            {
+                const auto p=vertex.pos;
+                low=VGet(std::min(low.x,p.x),std::min(low.y,p.y),std::min(low.z,p.z));
+                high=VGet(std::max(high.x,p.x),std::max(high.y,p.y),std::max(high.z,p.z));
+            }
+            bounds[i]={true,{(high.x-low.x)*.5f,(high.y-low.y)*.5f,(high.z-low.z)*.5f},
+                            {(high.x+low.x)*.5f,(high.y+low.y)*.5f,(high.z+low.z)*.5f}};
+        }
+    }
+    return bounds;
+}
+
+void Render::drawArrayPreview(const CloudField& clouds)
+{
+    if(!editor_ || !editorMeshes_ || !arrayPreview_ || arrayPreview_->empty())return;
+    using Type=SceneEditor::Type;
+    const auto color=hexColor(Config::Studio::ARRAY_GHOST_COLOR);
+    check(SetUseLighting(FALSE),L"Màu bản xem trước");
+    check(SetWriteZBuffer3D(FALSE),L"Giữ độ sâu của cảnh khi xem trước");
+    check(SetDrawBlendMode(DX_BLENDMODE_ALPHA,Config::Studio::ARRAY_GHOST_ALPHA),L"Độ mờ bản xem trước");
+    for(const auto& place:*arrayPreview_)
+    {
+        const auto& object=editor_->at(place.source);
+        Vec3 origin;
+        if(!editor_->visible(object) || !editor_->position(object,clouds,clouds.renderTime(),origin))continue;
+        const Vec3 p{origin.x+place.worldShift.x,origin.y+place.worldShift.y,origin.z+place.worldShift.z};
+        const auto x=editor_->transformVector(object,{1,0,0});
+        const auto y=editor_->transformVector(object,{0,1,0});
+        const auto z=editor_->transformVector(object,{0,0,1});
+        auto point=[&](float a,float b,float c){
+            return VGet(p.x+a*x.x+b*y.x+c*z.x,p.y+a*x.y+b*y.y+c*z.y,p.z+a*x.z+b*y.z+c*z.z);
+        };
+        if(object.type==Type::Model || object.type==Type::Camera || object.type==Type::Group || SceneEditor::sceneMarker(object.type))
+        {
+            Vec3 center{},half{.5f,.5f,.5f};
+            const auto& model=studioModels_[place.source];
+            if(object.type==Type::Model && model.handle>=0){center=model.source->center;half=model.source->half;}
+            if(object.type==Type::Camera){center.z=.5f;half={.7f,.45f,.5f};}
+            if(object.type==Type::Portal)
+            {
+                const auto& size=Config::Editor::PORTAL_HALF;
+                half={size[0],size[1],size[2]};
+            }
+            std::array<VECTOR,8> corners{};
+            for(int i=0;i<8;++i)corners[i]=point(center.x+(i&1?half.x:-half.x),center.y+(i&2?half.y:-half.y),center.z+(i&4?half.z:-half.z));
+            for(int i=0;i<8;++i)for(int bit:{1,2,4})if(!(i&bit))
+                check(DrawLine3D(corners[i],corners[i|bit],color),L"Khung bản xem trước");
+            continue;
+        }
+        auto& mesh=editorMeshes_->meshes[object.type==Type::Cube?4:static_cast<size_t>(object.type)-1];
+        for(size_t i=0;i<mesh.local.size();++i)
+        {
+            const auto& local=mesh.local[i];
+            auto& v=mesh.world[i];
+            v=local;v.pos=point(local.pos.x,local.pos.y,local.pos.z);
+            v.dif=GetColorU8((Config::Studio::ARRAY_GHOST_COLOR>>16)&255,(Config::Studio::ARRAY_GHOST_COLOR>>8)&255,Config::Studio::ARRAY_GHOST_COLOR&255,255);
+        }
+        check(DrawPolygon3D(mesh.world.data(),static_cast<int>(mesh.world.size()/3),DX_NONE_GRAPH,TRUE),L"Hình bản xem trước");
+    }
+    check(SetDrawBlendMode(DX_BLENDMODE_NOBLEND,0),L"Khôi phục chế độ hòa màu");
+    check(SetWriteZBuffer3D(TRUE),L"Khôi phục ghi độ sâu");
+    check(SetUseLighting(TRUE),L"Khôi phục đèn sau xem trước");
+}
+
 void Render::drawEditorObjects(const CloudField& clouds)
 {
     if(!editor_ || !editorMeshes_)return;
     syncStudioModels();
     check(SetUseLighting(FALSE),L"Màu đã tính sẵn cho đồ trang trí editor");
+    const double time=clouds.renderTime();
     for(int index=0;index<editor_->count();++index)
     {
-        const auto& object=editor_->at(index);Vec3 position;
+        const auto& object=editor_->at(index);
         if(!surfacePass(object.surface))continue;
-        if(object.type==SceneEditor::Type::Island || object.type==SceneEditor::Type::Group || object.type==SceneEditor::Type::Camera || SceneEditor::gameplay(object.type) || !editor_->visible(object) || !editor_->position(object,clouds,clouds.renderTime(),position))continue;
-        if(object.type==SceneEditor::Type::Model) {drawStudioModel(index,clouds);continue;}
-        if(outsideView(position,editor_->radius(object)*2))continue;
-        auto& mesh=editorMeshes_->meshes[object.type==SceneEditor::Type::Cube?4:static_cast<size_t>(object.type)-1];
-        for(size_t i=0;i<mesh.local.size();++i)
-        {
-            auto& v=mesh.world[i];v=mesh.local[i];const auto p=v.pos,n=v.norm;
-            const auto transformed=editor_->transformVector(object,{p.x,p.y,p.z});
-            const auto normal=editor_->transformVector(object,{n.x,n.y,n.z});
-            v.pos=VGet(position.x+transformed.x,position.y+transformed.y,position.z+transformed.z);
-            v.norm=VNorm(VGet(normal.x,normal.y,normal.z));
-            const auto light=object.surface.shader==0?studioLightAt({v.pos.x,v.pos.y,v.pos.z},{v.norm.x,v.norm.y,v.norm.z}):Vec3{};
-            v.dif.r=static_cast<unsigned char>(std::min(255.0f,v.dif.r+light.x*255));
-            v.dif.g=static_cast<unsigned char>(std::min(255.0f,v.dif.g+light.y*255));
-            v.dif.b=static_cast<unsigned char>(std::min(255.0f,v.dif.b+light.z*255));
-            if(object.surface.custom())
-            {
-                const auto color=surfaceColor({v.dif.r/255.f,v.dif.g/255.f,v.dif.b/255.f},object.surface,{n.x,n.y,n.z},true);
-                v.dif=GetColorU8(static_cast<int>(std::lround(color.x*255)),static_cast<int>(std::lround(color.y*255)),static_cast<int>(std::lround(color.z*255)),255);
-            }
-            const auto uv=surfaceUv({p.x,p.y,p.z},{n.x,n.y,n.z},object.surface);v.u=uv[0];v.v=uv[1];
-        }
-        check(SetTextureAddressMode(DX_TEXADDRESS_WRAP),L"UV lặp của vật thể");
-        drawSurfacePolygons(mesh.world.data(),static_cast<int>(mesh.world.size()/3),object.surface,L"Vẽ vật thể editor");
+        if(object.type==SceneEditor::Type::Island || object.type==SceneEditor::Type::Group || SceneEditor::sceneMarker(object.type) ||
+            object.type==SceneEditor::Type::Camera || SceneEditor::gameplay(object.type))continue;
+        Vec3 position;
+        if(editor_->visible(object) && editor_->position(object,clouds,time,position))
+            drawEditorObject(index,position);
     }
+}
+
+void Render::drawEditorObject(int index,const Vec3& position)
+{
+    if(!editorMeshes_)return;
+    using Type=SceneEditor::Type;
+    const auto& object=editor_->at(index);
+    if(object.type==Type::Model)
+    {
+        drawStudioModel(index,position);
+        return;
+    }
+    if(outsideView(position,editor_->radius(object)*2))return;
+
+    // Tính hệ trục của vật sau khi gộp phép biến đổi cha con một lần cho cả mesh.
+    const auto basisX=editor_->transformVector(object,{1,0,0});
+    const auto basisY=editor_->transformVector(object,{0,1,0});
+    const auto basisZ=editor_->transformVector(object,{0,0,1});
+    const auto transform=[&](VECTOR v) -> VECTOR
+    {
+        return {v.x*basisX.x+v.y*basisY.x+v.z*basisZ.x,
+                v.x*basisX.y+v.y*basisY.y+v.z*basisZ.y,
+                v.x*basisX.z+v.y*basisY.z+v.z*basisZ.z};
+    };
+    // Các cấp chỉ dùng tỉ lệ đồng nhất và pháp tuyến gốc đã có độ dài 1.
+    const float inverseScale=1.0f/editor_->worldScale(object);
+    const auto& surface=object.surface;
+    const bool lit=surface.shader==0 && studioLightCount_>0;
+    const bool custom=surface.custom();
+    auto& mesh=editorMeshes_->meshes[object.type==Type::Cube?4:static_cast<size_t>(object.type)-1];
+    for(size_t i=0;i<mesh.local.size();++i)
+    {
+        const auto& local=mesh.local[i];
+        auto& vertex=mesh.world[i];
+        vertex=local;
+        const auto p=transform(local.pos),n=transform(local.norm);
+        vertex.pos={position.x+p.x,position.y+p.y,position.z+p.z};
+        vertex.norm={n.x*inverseScale,n.y*inverseScale,n.z*inverseScale};
+        if(lit)
+        {
+            const auto light=studioLightAt({vertex.pos.x,vertex.pos.y,vertex.pos.z},{vertex.norm.x,vertex.norm.y,vertex.norm.z});
+            vertex.dif.r=static_cast<unsigned char>(std::min(255.0f,vertex.dif.r+light.x*255));
+            vertex.dif.g=static_cast<unsigned char>(std::min(255.0f,vertex.dif.g+light.y*255));
+            vertex.dif.b=static_cast<unsigned char>(std::min(255.0f,vertex.dif.b+light.z*255));
+        }
+        if(custom)
+        {
+            const auto color=surfaceColor({vertex.dif.r/255.f,vertex.dif.g/255.f,vertex.dif.b/255.f},surface,
+                                          {local.norm.x,local.norm.y,local.norm.z},true);
+            vertex.dif=GetColorU8(static_cast<int>(std::lround(color.x*255)),static_cast<int>(std::lround(color.y*255)),
+                                 static_cast<int>(std::lround(color.z*255)),255);
+        }
+        vertex.u=local.u*surface.uv[0]+surface.uv[2];
+        vertex.v=local.v*surface.uv[1]+surface.uv[3];
+    }
+    check(SetTextureAddressMode(DX_TEXADDRESS_WRAP),L"UV lặp của vật thể");
+    drawSurfacePolygons(mesh.world.data(),static_cast<int>(mesh.world.size()/3),surface,textureGraph(surface),L"Vẽ vật thể editor");
 }
 
 void Render::drawEditorSelection(const CloudField& clouds)
 {
     if(!editor_ || editor_->selected()<0)return;
-    const auto& object=editor_->at(editor_->selected());Vec3 p;
-    if(!editor_->position(object,clouds,clouds.renderTime(),p))return;
     check(SetUseLighting(FALSE),L"Tắt đèn đường chọn editor");
     check(SetUseZBuffer3D(FALSE),L"Hiện trục editor qua vật thể");
-    const float size=editor_->radius(object);
-    for(int segment=0;segment<Config::Editor::SELECTION_SEGMENTS;++segment)
+    const int active=editor_->selected();
+    const bool group=editor_->selectionCount()>1;
+    for(int index=group?0:active;index<(group?editor_->count():active+1);++index)
     {
-        const float a=Config::FULL_TURN*segment/Config::Editor::SELECTION_SEGMENTS;
-        const float b=Config::FULL_TURN*(segment+1)/Config::Editor::SELECTION_SEGMENTS;
-        check(DrawLine3D(VGet(p.x+size*std::cos(a),p.y,p.z+size*std::sin(a)),
-            VGet(p.x+size*std::cos(b),p.y,p.z+size*std::sin(b)),hexColor(Config::Ui::GOLD)),L"Vòng chọn editor");
-    }
-    if(!editor_->externalUi())
-    {
-    check(DrawLine3D(VGet(p.x,p.y,p.z),VGet(p.x+size*2,p.y,p.z),hexColor(0xf38c93)),L"Trục X editor");
-    check(DrawLine3D(VGet(p.x,p.y,p.z),VGet(p.x,p.y+size*2,p.z),hexColor(0xa7d4bd)),L"Trục Y editor");
-    check(DrawLine3D(VGet(p.x,p.y,p.z),VGet(p.x,p.y,p.z+size*2),hexColor(0x93bdfa)),L"Trục Z editor");
+        if(group && !editor_->isSelected(index))continue;
+        const auto& object=editor_->at(index);
+        Vec3 p;if(!editor_->position(object,clouds,clouds.renderTime(),p))continue;
+        const float size=editor_->radius(object);
+        const auto color=hexColor(index==active?Config::Ui::GOLD:Config::Studio::ACCENT);
+        for(int segment=0;segment<Config::Editor::SELECTION_SEGMENTS;++segment)
+        {
+            const float a=Config::FULL_TURN*segment/Config::Editor::SELECTION_SEGMENTS;
+            const float b=Config::FULL_TURN*(segment+1)/Config::Editor::SELECTION_SEGMENTS;
+            check(DrawLine3D(VGet(p.x+size*std::cos(a),p.y,p.z+size*std::sin(a)),
+                VGet(p.x+size*std::cos(b),p.y,p.z+size*std::sin(b)),color),L"Vòng chọn editor");
+        }
+        if(!editor_->externalUi())
+        {
+            check(DrawLine3D(VGet(p.x,p.y,p.z),VGet(p.x+size*2,p.y,p.z),hexColor(0xf38c93)),L"Trục X editor");
+            check(DrawLine3D(VGet(p.x,p.y,p.z),VGet(p.x,p.y+size*2,p.z),hexColor(0xa7d4bd)),L"Trục Y editor");
+            check(DrawLine3D(VGet(p.x,p.y,p.z),VGet(p.x,p.y,p.z+size*2),hexColor(0x93bdfa)),L"Trục Z editor");
+        }
     }
     check(SetUseZBuffer3D(TRUE),L"Khôi phục độ sâu sau chọn vật thể");
     check(SetUseLighting(TRUE),L"Khôi phục đèn sau chọn vật thể");
@@ -1137,14 +1323,14 @@ void Render::drawEditorPanel(const SceneEditor& editor)
     button(464,20,94,L"元に戻す");button(566,20,94,L"やり直す");button(668,20,94,L"注視 · F");
     button(1110,20,154,L"再開 · F4");
     uiText(780,34,editor.dirty()?L"未保存の変更あり":L"変更なし",fontCaption_,editor.dirty()?Ui::WARNING:Ui::SUCCESS,300);
-    wchar_t line[128];swprintf_s(line,L"オブジェクト · %d/%d",editor.count(),Editor::MAX_OBJECTS);
+    wchar_t line[128];swprintf_s(line,gameString(L"オブジェクト · %d/%d"),editor.count(),Editor::MAX_OBJECTS);
     uiText(16,96,line,fontCaption_,Ui::MUTED);
     for(int row=0;row<Editor::LIST_ROWS && editor.firstRow()+row<editor.count();++row)
     {
         const int index=editor.firstRow()+row,y=Editor::LIST_Y+row*Editor::ROW_H;
         const auto& o=editor.at(index);
         if(index==editor.selected())check(uiRoundRect(12,y,228,y+30,6,6,hexColor(Ui::HOVER),TRUE),L"Dòng chọn editor");
-        swprintf_s(line,L"%02d  %s%s",index+1,language.get(editor.typeName(o.type)),o.visible?L"":L"（非表示）");
+        swprintf_s(line,gameString(L"%02d  %s%s"),index+1,language.get(editor.typeName(o.type)),o.visible?L"":L"（非表示）");
         uiText(20,y+7,line,fontCaption_,index==editor.selected()?Ui::GOLD:Ui::TEXT,200);
     }
     button(16,554,100,L"+ 木");button(124,554,100,L"+ ライト");
@@ -1160,7 +1346,7 @@ void Render::drawEditorPanel(const SceneEditor& editor)
             const int y=Editor::FIELD_Y+field*Editor::FIELD_H;
             if(field==editor.field())check(uiRoundRect(1008,y,1272,y+44,6,6,hexColor(Ui::HOVER),TRUE),L"Thuộc tính chọn editor");
             uiText(1016,y+3,labels[field],fontCaption_,Ui::MUTED);
-            if(field==6)swprintf_s(line,L"%s",o.visible?L"表示":L"非表示");
+            if(field==6)swprintf_s(line,gameString(L"%s"),o.visible?L"表示":L"非表示");
             else swprintf_s(line,field==5?L"%.0f":L"%.1f",static_cast<double>(values[field]));
             uiText(1016,y+23,line,fontCaption_,Ui::TEXT,148);
             button(1170,y,40,L"-");button(1220,y,40,L"+");
@@ -1257,7 +1443,6 @@ void Render::initEnvironmentScene()
 
 void Render::drawEnvironmentScene(const CloudField& clouds, const Player& player, const Camera& camera)
 {
-    environmentVisible_.fill(false);
     if (!environmentScene_) return;
     const Vec3 playerPos=player.position();
     const double sampleTime=clouds.renderTime();
@@ -1280,7 +1465,8 @@ void Render::drawEnvironmentScene(const CloudField& clouds, const Player& player
         if (!editor_ || !editor_->open())
             if (std::hypot(center.x-playerPos.x,center.z-playerPos.z)>Config::ENV_DRAW_DISTANCE) continue;
         environmentVisible_[siteIndex]=true;
-        const auto islandAlpha=surface.alphaMode==2?beginSurfaceAlpha(surface):SurfaceAlpha{};
+        const int texture=textureGraph(surface);
+        const auto islandAlpha=surface.alphaMode==2?beginSurfaceAlpha(surface,texture):SurfaceAlpha{};
         const float yaw=baseYaw+(edit?edit->yaw*Config::FULL_TURN/360.0f:0);
         const float s=std::sin(yaw),c=std::cos(yaw),scale=site.scale*(edit?edit->scale:1);
         auto world=[&](VECTOR v) {
@@ -1306,7 +1492,7 @@ void Render::drawEnvironmentScene(const CloudField& clouds, const Player& player
             environmentScene_->solid.world[i].norm=worldNorm(environmentScene_->solid.local[i].norm);
             tintVertex(environmentScene_->solid.world[i],environmentScene_->solid.local[i],false);
         }
-        drawSurfacePolygons(environmentScene_->solid.world.data(),static_cast<int>(environmentScene_->solid.world.size()/3),surface,L"Vẽ mesh cảnh đảo nổi");
+        drawSurfacePolygons(environmentScene_->solid.world.data(),static_cast<int>(environmentScene_->solid.world.size()/3),surface,texture,L"Vẽ mesh cảnh đảo nổi");
         check(SetUseLighting(FALSE),L"Màu phát sáng đảo nổi");
         for (size_t i=0;i<environmentScene_->glow.local.size();++i)
         {
@@ -1314,7 +1500,7 @@ void Render::drawEnvironmentScene(const CloudField& clouds, const Player& player
             environmentScene_->glow.world[i].pos=world(environmentScene_->glow.local[i].pos);
             tintVertex(environmentScene_->glow.world[i],environmentScene_->glow.local[i],true);
         }
-        drawSurfacePolygons(environmentScene_->glow.world.data(),static_cast<int>(environmentScene_->glow.world.size()/3),surface,L"Vẽ tán sáng đảo nổi");
+        drawSurfacePolygons(environmentScene_->glow.world.data(),static_cast<int>(environmentScene_->glow.world.size()/3),surface,texture,L"Vẽ tán sáng đảo nổi");
         for (int i=0;i<Config::ENV_RUNE_SEGMENTS;++i)
         {
             const float a=Config::FULL_TURN*i/Config::ENV_RUNE_SEGMENTS+static_cast<float>(time*Config::ENV_RUNE_SPEED);
@@ -1440,6 +1626,12 @@ bool Render::loadButterfly()
         }
     }
     if(!butterflyPosesReady_) check(-1,L"Butterfly pose cache unavailable; original animation retained");
+    else
+    {
+        auto lod=std::make_unique<ButterflyLod>();
+        if(lod->load(butterflyModel_,butterflyClipTicks_))butterflyLod_=std::move(lod);
+        else check(-1,L"Nạp bướm xa, dùng model gốc");
+    }
     return true;
 }
 
@@ -1448,8 +1640,7 @@ int Render::butterflyPose(size_t palette, bool rare, int key, double time, const
     constexpr int phases=Config::Effects::BUTTERFLY_POSE_PHASES;
     const bool isNear=cloudShader_ && std::hypot(std::hypot(position.x-cloudShader_->eye.x,position.z-cloudShader_->eye.z),position.y-cloudShader_->eye.y)<Config::Effects::BUTTERFLY_NEAR_DISTANCE;
     const int hz=isNear?Config::Effects::BUTTERFLY_NEAR_HZ:Config::Effects::BUTTERFLY_FAR_HZ;
-    const double phaseTime=std::fmod(static_cast<double>(key)*Config::BUTTERFLY_PHASE,static_cast<double>(butterflyClipTicks_)/Config::BUTTERFLY_ANIMATION_FPS);
-    const int phase=std::clamp(static_cast<int>(phaseTime*Config::BUTTERFLY_ANIMATION_FPS/butterflyClipTicks_*phases),0,phases-1);
+    const int phase=ButterflyAnimation::phase(key,butterflyClipTicks_);
     const size_t group=rare?Config::BUTTERFLY_PALETTES.size():palette;
     auto& pose=butterflyPoses_[(group*2+(isNear?0:1))*phases+static_cast<size_t>(phase)];
     const int dreamStep=static_cast<int>(std::lround(std::clamp(dreamAmount,0.0f,1.0f)*Config::Dream::TINT_STEPS));
@@ -1464,8 +1655,7 @@ int Render::butterflyPose(size_t palette, bool rare, int key, double time, const
     const long long tick=static_cast<long long>(std::floor(time*hz));
     if (pose.tick!=tick)
     {
-        const float frame=static_cast<float>(std::fmod((static_cast<double>(tick)/hz)*Config::BUTTERFLY_ANIMATION_FPS+
-            static_cast<double>(phase)*butterflyClipTicks_/phases,static_cast<double>(butterflyClipTicks_)));
+        const float frame=ButterflyAnimation::frame(tick,hz,phase,butterflyClipTicks_);
         const int result=MV1SetAttachAnimTime(pose.model,pose.clip,frame);
         check(result,L"Cập nhật pose bướm theo khoảng cách");
         if (result!=-1) { pose.tick=tick;++butterflyPoseUpdates_; }
@@ -1515,7 +1705,7 @@ Config::RgbF Render::dreamButterflyColor(size_t palette,const Config::RgbF& sour
 
 void Render::initDreamSprite()
 {
-    dream_=std::make_unique<DreamScene>();
+    if (!dream_) dream_=std::make_unique<DreamScene>();
     BASEIMAGE image{};
     constexpr int size=Config::Dream::SPRITE_SIZE;
     if(CreateARGB8ColorBaseImage(size,size,&image)==-1){check(-1,L"Tạo ảnh quầng sáng miền mơ");return;}
@@ -1529,6 +1719,142 @@ void Render::initDreamSprite()
     if(ok)dream_->sprite=CreateGraphFromBaseImage(&image);
     check(ReleaseBaseImage(&image),L"Dọn ảnh quầng sáng tạm");
     check(dream_->sprite,L"Nạp quầng sáng miền mơ");
+}
+
+bool Render::loadDreamLandmarks()
+{
+    using namespace Config::Dream;
+    if (!dream_) dream_ = std::make_unique<DreamScene>();
+    for (size_t i = 0; i < LANDMARKS.size(); ++i)
+    {
+        const auto& spec = LANDMARKS[i];
+        const int model = MV1LoadModel(spec.path);
+        dream_->models[i] = model;
+        if (model < 0 || MV1SetUseVertDifColor(model, FALSE) < 0 ||
+            MV1SetScale(model, VGet(spec.scale, spec.scale, spec.scale)) < 0 ||
+            MV1SetRotationXYZ(model, VGet(0, spec.yaw, 0)) < 0)
+        {
+            check(-1, spec.path);
+            return false;
+        }
+        // Mặt sân đã nhận đủ ánh sáng từ trên. Chỉ bù cho các đạo cụ dựng đứng.
+        if (i != DOOR && i != SWING && i != WATCHER && i != TV) continue;
+        const float minimumEmission = i == WATCHER ? WATCHER_FILL : LANDMARK_FILL;
+        const int materials = MV1GetMaterialNum(model);
+        if (materials <= 0) { check(-1, spec.path); return false; }
+        for (int material = 0; material < materials; ++material)
+        {
+            const auto original = MV1GetMaterialEmiColor(model, material);
+            const auto fill = GetColorF(std::max(original.r, minimumEmission),
+                std::max(original.g, minimumEmission), std::max(original.b, minimumEmission), 1);
+            if (MV1SetMaterialEmiColor(model, material, fill) < 0) { check(-1, spec.path); return false; }
+        }
+    }
+    const int rune = dream_->models[RUNE];
+    if (MV1SetMaterialDrawBlendModeAll(rune, DX_BLENDMODE_ADD) < 0 ||
+        MV1SetMaterialDrawBlendModeAll(dream_->models[WATER], DX_BLENDMODE_ALPHA) < 0)
+    {
+        check(-1, L"Ánh sáng vòng cổ ngữ Dream Core");
+        return false;
+    }
+    const int door = dream_->models[DOOR], swing = dream_->models[SWING], watcher = dream_->models[WATCHER];
+    const int leaf = MV1SearchFrame(door, L"door_leaf");
+    dream_->seatFrame = MV1SearchFrame(swing, L"swing_seat");
+    const int idle = MV1GetAnimIndex(watcher, L"idle");
+    if (leaf < 0 || dream_->seatFrame < 0 || idle < 0)
+    {
+        check(-1, L"Thiếu khớp hoặc chuyển động của cụm Dream Core");
+        return false;
+    }
+    dream_->seatRest = MV1GetFrameBaseLocalMatrix(swing, dream_->seatFrame);
+    const MATRIX opened = MMult(MGetRotY(DOOR_OPEN_ANGLE), MV1GetFrameBaseLocalMatrix(door, leaf));
+    dream_->watcherClip = MV1AttachAnim(watcher, idle);
+    if (MV1SetFrameUserLocalMatrix(door, leaf, opened) < 0 || dream_->watcherClip < 0)
+    {
+        check(-1, L"Chuẩn bị cửa và con mắt Dream Core");
+        return false;
+    }
+    dream_->watcherDuration = MV1GetAttachAnimTotalTime(watcher, dream_->watcherClip);
+    if (dream_->watcherDuration > 0) return true;
+    check(-1, L"Thời lượng chuyển động con mắt Dream Core");
+    return false;
+}
+
+void Render::drawDreamWatcher(const CloudField& clouds, const Vec3& player, double time, float opacity)
+{
+    using namespace Config::Dream;
+    if (!dream_ || clouds.count() <= Config::MOTH_LAST_CLOUD_ID) return;
+    // Neo vào cuối đường mây. Quay camera không làm đổi vị trí hoặc hướng nhìn của mắt.
+    const auto& anchor = clouds.at(Config::MOTH_LAST_CLOUD_ID);
+    const float bob = WATCHER_BOB * static_cast<float>(std::sin(time * WATCHER_RATE));
+    const Vec3 center{anchor.x + WATCHER_SIDE, anchor.y + WATCHER_HEIGHT + bob, anchor.z + WATCHER_DEPTH};
+    const float dx = player.x - center.x, dy = player.y - center.y, dz = player.z - center.z;
+    const float yaw = std::atan2(dx, dz), pitch = -std::atan2(dy, std::hypot(dx, dz));
+    const float phase = static_cast<float>(std::fmod(time, WATCHER_PERIOD) / WATCHER_PERIOD);
+    const int model = dream_->models[WATCHER];
+
+    check(SetCameraNearFar(Config::CAMERA_NEAR, WATCHER_FAR), L"Tầm nhìn tới con mắt");
+    check(SetFogStartEnd(WATCHER_FOG_START, WATCHER_FOG_END), L"Sương phía chân trời Dream Core");
+    check(SetUseLighting(TRUE), L"Ánh sáng con mắt");
+    check(MV1SetPosition(model, VGet(center.x, center.y, center.z)), L"Vị trí con mắt");
+    check(MV1SetRotationXYZ(model, VGet(pitch, yaw, 0)), L"Con mắt nhìn phù thủy");
+    check(MV1SetAttachAnimTime(model, dream_->watcherClip, phase * dream_->watcherDuration), L"Vành sáng và cánh con mắt");
+    check(MV1SetOpacityRate(model, opacity), L"Con mắt mờ ở cửa biển");
+    check(MV1DrawModel(model), LANDMARKS[WATCHER].path);
+    // Mắt tự che khuất trong lớp trời. Cảnh gần bắt đầu bằng độ sâu và phép chiếu của game.
+    check(ClearDrawScreenZBuffer(), L"Dọn độ sâu lớp trời");
+    check(SetCameraNearFar(Config::CAMERA_NEAR, Config::CAMERA_FAR), L"Khôi phục tầm nhìn đường mây");
+    check(SetFogStartEnd(sceneFogStart_, sceneFogEnd_), L"Khôi phục sương đường mây");
+}
+
+void Render::drawDreamLandmarks(const CloudField& clouds, const Vec3& observer, double time, float opacity)
+{
+    using namespace Config::Dream;
+    if (!dream_) return;
+    const float angle = SWING_ANGLE * static_cast<float>(std::sin(time * SWING_RATE));
+    check(MV1SetFrameUserLocalMatrix(dream_->models[SWING], dream_->seatFrame,
+          MMult(MGetRotX(angle), dream_->seatRest)), L"Nhịp xích đu Dream Core");
+    const float runeAngle = static_cast<float>(std::fmod(time * RUNE_SPIN, Config::FULL_TURN));
+    check(SetUseLighting(TRUE), L"Ánh sáng vật thể quanh mây");
+    struct VisibleSite { const Site* site; EnvironmentRegion::DreamSitePose pose; float distance; };
+    std::array<VisibleSite,SITES.size()> visible{};
+    size_t count=0;
+    for(const auto& site:SITES)
+    {
+        EnvironmentRegion::DreamSitePose pose;
+        if(!EnvironmentRegion::dreamSitePose(site,clouds,pose))continue;
+        const float distance=std::hypot(observer.x-pose.center.x,observer.z-pose.center.z);
+        if(distance>=LANDMARK_DRAW_DISTANCE || outsideView(pose.center,site.radius))continue;
+        visible[count++]={&site,pose,distance};
+    }
+    std::sort(visible.begin(),visible.begin()+count,[](const auto& a,const auto& b){return a.distance>b.distance;});
+    for(size_t index=0;index<count;++index)
+    {
+        const auto& entry=visible[index];
+        const auto& center=entry.pose.center;
+        const auto& forward=entry.pose.forward;
+        const float yaw=std::atan2(forward.x,forward.z);
+        const float fade = std::clamp((LANDMARK_DRAW_DISTANCE - entry.distance) /
+            (LANDMARK_DRAW_DISTANCE - PROP_FADE_START), 0.0f, 1.0f) * opacity;
+        for(const auto& prop:entry.site->props)
+        {
+            const auto kind=prop.model;
+            if(kind==LANDMARK_COUNT)continue;
+            const int model=dream_->models[kind];
+            const Vec3 position{center.x+forward.x*prop.ahead+forward.z*prop.side,
+                center.y+prop.height,center.z+forward.z*prop.ahead-forward.x*prop.side};
+            check(MV1SetPosition(model,VGet(position.x,position.y,position.z)),L"Vị trí cố định của cụm Dream Core");
+            if(kind==RUNE)
+                check(MV1SetRotationMatrix(model,MMult(MGetRotY(runeAngle+yaw),MGetRotX(RUNE_TILT))),L"Vòng cổ ngữ Dream Core");
+            else
+                check(MV1SetRotationXYZ(model,VGet(0,yaw+LANDMARKS[kind].yaw,0)),L"Hướng cụm Dream Core theo đường mây");
+            check(MV1SetOpacityRate(model,fade),L"Độ hiện vật thể Dream Core");
+            check(MV1SetWriteZBuffer(model,kind!=WATER && kind!=RUNE && fade>=1.0f),L"Độ sâu vật thể Dream Core");
+            const int result=MV1DrawModel(model);
+            check(result,LANDMARKS[kind].path);
+            if(result!=-1)++dreamLandmarkDraws_;
+        }
+    }
 }
 
 void Render::queueDreamGlow(const Vec3& position,size_t palette,bool rare,double time,int key)
@@ -1571,7 +1897,7 @@ void Render::drawDreamAtmosphere(const CloudField& clouds,const Player& player,c
     {
         const auto& cloud=clouds.at(c);
         if(settings.region==1?std::abs(cloud.id-player.supportingCloud())>1:!butterflyRegion(cloud.id))continue;
-        const auto center=cloud.positionAt(clouds.renderTime());
+        const Vec3 center{cloud.x,cloud.y,cloud.z};
         const float distance=std::hypot(center.x-playerPos.x,center.z-playerPos.z);
         if(distance>Config::Dream::DRAW_DISTANCE)continue;
         const float fade=std::clamp(1-distance/Config::Dream::DRAW_DISTANCE,0.0f,1.0f)*dreamAmount_;
@@ -1608,6 +1934,72 @@ void Render::drawDreamAtmosphere(const CloudField& clouds,const Player& player,c
     check(SetUseLighting(TRUE),L"Khôi phục đèn sau miền mơ");
 }
 
+void Render::drawButterfly(const ButterflyInstance& instance,double time,float opacity)
+{
+    if(butterflyLod_ && butterflyLod_->queue(instance))return;
+    drawNativeButterfly(instance,time,opacity);
+}
+
+void Render::drawNativeButterfly(const ButterflyInstance& instance,double time,float opacity)
+{
+    const auto& p=instance.position;
+    const auto palette=instance.palette;
+    const bool rare=instance.rare;
+    const int model=butterflyPosesReady_?butterflyPose(palette,rare,instance.key,time,p,dreamAmount_):
+        (rare?mothModel_:butterflyPaletteModels_[palette]);
+    if(rare)
+        static_cast<void>(tintButterfly(model,dreamButterflyColor(palette,rareButterflyColor(time,instance.key),dreamAmount_),
+            Config::RARE_BUTTERFLY_EMISSION+(Config::Dream::RARE_EMISSION-Config::RARE_BUTTERFLY_EMISSION)*dreamAmount_));
+    else if(instance.moth && !butterflyPosesReady_)
+    {
+        const int color=Config::BUTTERFLY_PALETTES[palette];
+        const Config::RgbF day{((color>>16)&255)/255.f,((color>>8)&255)/255.f,(color&255)/255.f};
+        static_cast<void>(tintButterfly(model,dreamButterflyColor(palette,day,dreamAmount_),
+            Config::BUTTERFLY_EMISSION+(Config::Dream::EMISSION-Config::BUTTERFLY_EMISSION)*dreamAmount_));
+    }
+    check(MV1SetScale(model,VGet(instance.scale,instance.scale,instance.scale)),L"Cỡ bướm");
+    check(MV1SetPosition(model,VGet(p.x,p.y,p.z)),L"Vị trí bướm");
+    check(MV1SetRotationXYZ(model,VGet(0,instance.yaw,instance.roll)),L"Hướng bay bướm");
+    check(MV1SetOpacityRate(model,opacity),L"Bướm mờ dần khi chuyển miền");
+    check(MV1SetWriteZBuffer(model,opacity>=Config::Ocean::SEA_HIDE_AMOUNT?TRUE:FALSE),L"Độ sâu bướm khi chuyển miền");
+    if(!butterflyPosesReady_)
+    {
+        const int clip=rare?mothClip_:butterflyPaletteClips_[palette];
+        const float phase=instance.key*Config::BUTTERFLY_PHASE;
+        const float tick=static_cast<float>(std::fmod(time*Config::BUTTERFLY_ANIMATION_FPS+
+            phase*Config::BUTTERFLY_ANIMATION_FPS,static_cast<double>(butterflyClipTicks_)));
+        check(MV1SetAttachAnimTime(model,clip,tick),L"Vỗ cánh bướm");
+    }
+    const int result=MV1DrawModel(model);
+    check(result,L"Vẽ bướm");
+    if(result!=-1)
+    {
+        ++butterflyDraws_;
+        queueDreamGlow(p,palette,rare,time,instance.key);
+    }
+}
+
+void Render::flushButterflyLod(double time)
+{
+    if(!butterflyLod_ || !butterflyLod_->count())return;
+    const int count=butterflyLod_->count();
+    if(butterflyLod_->draw(time,butterflyClipTicks_))
+    {
+        distantButterfliesDrawn_=count;
+        butterflyDraws_+=count;
+        for(int i=0;i<count;++i)
+        {
+            const auto& instance=butterflyLod_->at(i);
+            queueDreamGlow(instance.position,instance.palette,false,time,instance.key);
+        }
+        return;
+    }
+
+    check(-1,L"Vẽ đàn bướm xa, dùng lại model gốc");
+    for(int i=0;i<count;++i)drawNativeButterfly(butterflyLod_->at(i),time,1);
+    butterflyLod_.reset();
+}
+
 void Render::drawMothRegion(const CloudField& clouds, const Player& player)
 {
     const auto& settings=devSettings();
@@ -1615,12 +2007,13 @@ void Render::drawMothRegion(const CloudField& clouds, const Player& player)
     const Vec3 playerPos=player.position();
     const double sampleTime=clouds.renderTime();
     const double time=effectTime(sampleTime);
+    const float opacity=settings.region==1?1.0f:1-oceanState_.amount;
     check(SetUseLighting(TRUE),L"Ánh sáng vùng bướm");
     for (int c=0;c<clouds.count();++c)
     {
         const Cloud& cloud=clouds.at(c);
         if (settings.region==1 ? std::abs(cloud.id-player.supportingCloud())>1 : !butterflyRegion(cloud.id)) continue;
-        const Vec3 center=cloud.positionAt(sampleTime);
+        const Vec3 center{cloud.x,cloud.y,cloud.z};
         if (std::hypot(playerPos.x-center.x,playerPos.z-center.z)>Config::MOTH_DRAW_DISTANCE) continue;
         for (int i=0;i<settings.mothCount;++i)
         {
@@ -1636,29 +2029,10 @@ void Render::drawMothRegion(const CloudField& clouds, const Player& player)
             if(outsideView(butterflyPos,Config::BUTTERFLY_CULL_RADIUS)) continue;
             const size_t palette=static_cast<size_t>(key)%butterflyPaletteModels_.size();
             const bool rare=settings.rare && (key%Config::RARE_BUTTERFLY_INTERVAL==Config::RARE_BUTTERFLY_OFFSET||(settings.region==1&&i==0));
-            const int model=butterflyPosesReady_ ? butterflyPose(palette,rare,key,time,butterflyPos,dreamAmount_) : (rare ? mothModel_ : butterflyPaletteModels_[palette]);
-            const int clip=rare ? mothClip_ : butterflyPaletteClips_[palette];
-            if (rare) static_cast<void>(tintButterfly(model,dreamButterflyColor(palette,rareButterflyColor(time,key),dreamAmount_),
-                Config::RARE_BUTTERFLY_EMISSION+(Config::Dream::RARE_EMISSION-Config::RARE_BUTTERFLY_EMISSION)*dreamAmount_));
-            else if(!butterflyPosesReady_)
-            {
-                const int color=Config::BUTTERFLY_PALETTES[palette];
-                const Config::RgbF day{((color>>16)&255)/255.f,((color>>8)&255)/255.f,(color&255)/255.f};
-                static_cast<void>(tintButterfly(model,dreamButterflyColor(palette,day,dreamAmount_),Config::BUTTERFLY_EMISSION+
-                    (Config::Dream::EMISSION-Config::BUTTERFLY_EMISSION)*dreamAmount_));
-            }
-            check(MV1SetScale(model,VGet(Config::MOTH_SCALE,Config::MOTH_SCALE,Config::MOTH_SCALE)),L"Cỡ bướm vùng");
-            check(MV1SetPosition(model,VGet(butterflyPos.x,butterflyPos.y,butterflyPos.z)),L"Vị trí bướm vùng");
-            check(MV1SetRotationXYZ(model,VGet(0,std::atan2(std::sin(orbit),-std::cos(orbit)),Config::BUTTERFLY_BANK*
-                (1+(Config::Dream::BANK_SCALE-1)*dreamAmount_)*std::sin(orbit))),L"Hướng bướm vùng");
-            const float opacity=settings.region==1?1.0f:1-oceanState_.amount;
-            check(MV1SetOpacityRate(model,opacity),L"Bướm mờ dần khi vào miền nước");
-            check(MV1SetWriteZBuffer(model,opacity>=Config::Ocean::SEA_HIDE_AMOUNT?TRUE:FALSE),L"Độ sâu bướm chuyển miền");
-            const float tick=static_cast<float>(std::fmod(time*Config::BUTTERFLY_ANIMATION_FPS+
-                                    phase*Config::BUTTERFLY_ANIMATION_FPS,static_cast<double>(butterflyClipTicks_)));
-            if(!butterflyPosesReady_) check(MV1SetAttachAnimTime(model,clip,tick),L"Cánh bướm vùng");
-            const int drawn=MV1DrawModel(model);check(drawn,L"Vẽ bướm vùng");if(drawn!=-1) ++butterflyDraws_;
-            if(drawn!=-1)queueDreamGlow(butterflyPos,palette,rare,time,key);
+            const float yaw=std::atan2(std::sin(orbit),-std::cos(orbit));
+            const float roll=Config::BUTTERFLY_BANK*(1+(Config::Dream::BANK_SCALE-1)*dreamAmount_)*std::sin(orbit);
+            drawButterfly({butterflyPos,key,cloud.id*Config::MOTH_COUNT+i,palette,yaw,roll,Config::MOTH_SCALE,true,rare},
+                          time,opacity);
         }
     }
 }
@@ -1671,11 +2045,12 @@ void Render::drawButterflies(const CloudField& clouds, const Vec3& playerPos)
     }
     const double sampleTime = clouds.renderTime();
     const double time = effectTime(sampleTime);
+    const float opacity=devSettings().region==1?1.0f:1-oceanState_.amount;
     check(SetUseLighting(TRUE), L"Ánh sáng bướm nhiều màu");
     for (int c = 0; c < clouds.count(); ++c)
     {
         const Cloud& cloud = clouds.at(c);
-        if(cloud.id>=devSettings().lastStair) continue;
+        if(cloud.id<devSettings().firstStair-1 || cloud.id>=devSettings().lastStair) continue;
         if (devSettings().region==0 && butterflyRegion(cloud.id)) continue;
         const Vec3 center = cloud.positionAt(sampleTime);
         if (std::hypot(center.x - playerPos.x, center.z - playerPos.z) > Config::BUTTERFLY_DRAW_DISTANCE)
@@ -1685,9 +2060,8 @@ void Render::drawButterflies(const CloudField& clouds, const Vec3& playerPos)
         for (int i = 0; i < Config::BUTTERFLIES_PER_CLOUD; ++i)
         {
             const size_t palette=static_cast<size_t>(cloud.id+i)%butterflyPaletteModels_.size();
-            int model=butterflyPaletteModels_[palette];
-            const int clip=butterflyPaletteClips_[palette];
-            const float phase = (cloud.id * Config::BUTTERFLIES_PER_CLOUD + i) * Config::BUTTERFLY_PHASE;
+            const int key=cloud.id*Config::BUTTERFLIES_PER_CLOUD+i;
+            const float phase=key*Config::BUTTERFLY_PHASE;
             const float angle = static_cast<float>(time * Config::BUTTERFLY_ORBIT_SPEED) + phase;
             const float radius = Config::BUTTERFLY_ORBIT_RADIUS + i * Config::BUTTERFLY_ORBIT_VARIATION;
             const float x = center.x + radius * std::cos(angle);
@@ -1695,21 +2069,10 @@ void Render::drawButterflies(const CloudField& clouds, const Vec3& playerPos)
             const float y = center.y + Config::BUTTERFLY_HEIGHT + i * Config::BUTTERFLY_HEIGHT_VARIATION +
                             Config::BUTTERFLY_BOB * std::sin(angle * Config::BUTTERFLY_BOB_RATE);
             if(outsideView({x,y,z},Config::BUTTERFLY_CULL_RADIUS)) continue;
-            if(butterflyPosesReady_) model=butterflyPose(palette,false,cloud.id*Config::BUTTERFLIES_PER_CLOUD+i,time,{x,y,z},dreamAmount_);
-            check(MV1SetScale(model,VGet(Config::BUTTERFLY_SCALE,Config::BUTTERFLY_SCALE,Config::BUTTERFLY_SCALE)),L"Cỡ bướm thường");
-            const float opacity=devSettings().region==1?1.0f:1-oceanState_.amount;
-            check(MV1SetOpacityRate(model,opacity),L"Bướm thường mờ theo miền nước");
-            check(MV1SetWriteZBuffer(model,opacity>=Config::Ocean::SEA_HIDE_AMOUNT?TRUE:FALSE),L"Độ sâu bướm thường chuyển miền");
             const float yaw = std::atan2(std::sin(angle), -Config::BUTTERFLY_ORBIT_DEPTH * std::cos(angle));
-            const float tick = static_cast<float>(std::fmod(time * Config::BUTTERFLY_ANIMATION_FPS +
-                                                           phase * Config::BUTTERFLY_ANIMATION_FPS,
-                                                           static_cast<double>(butterflyClipTicks_)));
-            if(!butterflyPosesReady_) check(MV1SetAttachAnimTime(model, clip, tick), L"Vỗ cánh bướm");
-            check(MV1SetPosition(model, VGet(x, y, z)), L"Vị trí bướm");
-            check(MV1SetRotationXYZ(model, VGet(0.0f, yaw, Config::BUTTERFLY_BANK * std::sin(angle))),
-                  L"Hướng bay bướm");
-            const int drawn=MV1DrawModel(model);check(drawn,L"Vẽ bướm");if(drawn!=-1) ++butterflyDraws_;
-            if(drawn!=-1)queueDreamGlow({x,y,z},palette,false,time,cloud.id*Config::BUTTERFLIES_PER_CLOUD+i);
+            const int index=Config::STAIR_COUNT*Config::MOTH_COUNT+key;
+            drawButterfly({{x,y,z},key,index,palette,yaw,Config::BUTTERFLY_BANK*std::sin(angle),Config::BUTTERFLY_SCALE,
+                           false,false},time,opacity);
         }
     }
     check(SetUseLighting(TRUE), L"Khôi phục đèn sau bướm");
@@ -1721,7 +2084,7 @@ void Render::drawJumpGuide(const Player& player,const LandingMarker& marker)
     uiPanel(x,y,620,88);
     uiText(x+20,y+12,player.grounded()?L"助走":L"空中",fontCaption_,Config::Ui::GOLD);
     wchar_t value[32];
-    if(player.grounded()) swprintf_s(value,L"%d%%",static_cast<int>(player.jumpCharge()*100));
+    if(player.grounded()) swprintf_s(value,gameString(L"%d%%"),static_cast<int>(player.jumpCharge()*100));
     else swprintf_s(value,player.canDoubleJump()?L"1 / 2":L"2 / 2");
     uiText(x+188,y+10,value,fontHud_);
     const float fraction=player.grounded()?player.jumpCharge():player.canDoubleJump()?.5f:1.0f;
@@ -2226,7 +2589,7 @@ bool Render::drawShaderSea(const Vec3& pp, double time)
     ok = (SetShaderConstantBuffer(seaShader_->constants, DX_SHADERTYPE_PIXEL, Config::SEA_SHADER_CONSTANT_SLOT) != -1) && ok;
     ok = (SetUseVertexShader(seaShader_->vertex) != -1) && ok;
     ok = (SetUsePixelShader(seaShader_->pixel) != -1) && ok;
-    const auto alphaState=beginSurfaceAlpha(material,true);
+    const auto alphaState=beginSurfaceAlpha(material,image,true);
     if (ok) ok = DrawPolygon3DToShader(verts, 2) != -1;
     endSurfaceAlpha(alphaState);
     check(SetUseVertexShader(-1), L"Khôi phục vertex shader sau biển");
@@ -2236,17 +2599,12 @@ bool Render::drawShaderSea(const Vec3& pp, double time)
     return ok;
 }
 
-void Render::drawEnvironment(const Vec3& pp, const Camera& camera, double time)
-{
-    drawSky(pp,camera,time);
-    drawSea(pp,time);
-}
-
 void Render::drawSea(const Vec3& pp,double time)
 {
     // Chỉ ẩn mặt biển; ngưỡng rơi chết vẫn do Player và cảnh quản lý.
     if(oceanState_.amount>=Config::Ocean::SEA_HIDE_AMOUNT)return;
-    if(!surfacePass(surfaceFor(SceneEditor::Type::Sea)))return;
+    const auto& material=surfaceFor(SceneEditor::Type::Sea);
+    if(!surfacePass(material))return;
     if (drawShaderSea(pp, time))
     {
         return;
@@ -2266,16 +2624,15 @@ void Render::drawSea(const Vec3& pp,double time)
             verts[i].pos = corners[idx[i]];
             verts[i].norm = VGet(0.0f, 1.0f, 0.0f);
             verts[i].dif = hexColorU8(Config::SEA_COLOR);
-            const auto& material=surfaceFor(SceneEditor::Type::Sea);
             const Vec3 source=material.shader==1?Vec3{1,1,1}:Vec3{verts[i].dif.r/255.f,verts[i].dif.g/255.f,verts[i].dif.b/255.f};
             const auto color=surfaceColor(source,material);
             verts[i].dif=GetColorU8(static_cast<int>(std::lround(color.x*255)),static_cast<int>(std::lround(color.y*255)),static_cast<int>(std::lround(color.z*255)),255);
             const auto uv=surfaceUv({corners[idx[i]].x,y,corners[idx[i]].z},{0,1,0},material,true);verts[i].u=uv[0];verts[i].v=uv[1];
             verts[i].spc = GetColorU8(0, 0, 0, 0);
         }
-        if(surfaceFor(SceneEditor::Type::Sea).shader==1)check(SetUseLighting(FALSE),L"Biển dự phòng không nhận đèn");
+        if(material.shader==1)check(SetUseLighting(FALSE),L"Biển dự phòng không nhận đèn");
         check(SetTextureAddressMode(DX_TEXADDRESS_WRAP),L"UV biển dự phòng");
-        drawSurfacePolygons(verts,2,surfaceFor(SceneEditor::Type::Sea),L"DrawPolygon3D (biển)");
+        drawSurfacePolygons(verts,2,material,textureGraph(material),L"DrawPolygon3D (biển)");
     }
 }
 
@@ -2511,7 +2868,7 @@ bool Render::initRestIsland()
     if(!ok)check(-1,L"Nạp đảo nghỉ GPU");return ok;
 }
 
-void Render::drawRestIsland(const Vec3& position,const SceneEditor::Surface& material)
+void Render::drawRestIsland(const Vec3& position,const SceneEditor::Surface& material,int texture)
 {
     const MATRIX transform=MGetTranslate(VGet(position.x,position.y,position.z));
     check(SetTransformToWorld(&transform),L"Đặt đảo nghỉ");
@@ -2525,7 +2882,7 @@ void Render::drawRestIsland(const Vec3& position,const SceneEditor::Surface& mat
             const auto uv=surfaceUv({v.pos.x,v.pos.y,v.pos.z},{v.norm.x,v.norm.y,v.norm.z},material);v.u=uv[0];v.v=uv[1];
         }
         check(SetTextureAddressMode(DX_TEXADDRESS_WRAP),L"UV đảo nghỉ");
-        drawSurfacePolygons(mesh.world.data(),static_cast<int>(mesh.world.size()/3),material,L"Vật liệu đảo nghỉ");
+        drawSurfacePolygons(mesh.world.data(),static_cast<int>(mesh.world.size()/3),material,texture,L"Vật liệu đảo nghỉ");
     };
     check(SetUseLighting(material.shader==0?TRUE:FALSE),L"Ánh sáng đảo nghỉ");
     if (characterStyleActive() && shadowMap_ != -1)
@@ -2555,21 +2912,21 @@ void Render::drawJourneyGuide(const Player& player,const CloudField& clouds,int 
     }
     else
     {
-        const int current=player.supportingCloud();
+        const int current=player.courseCloud();
         const int target=std::clamp(current+1,0,Config::STAIR_COUNT-1);
         const auto& profile=Config::stepProfile(target+1);
         uiPanel(x,y,486,110);uiText(x+20,y+12,profile.name,fontHud_,Config::Ui::GOLD,446);
         wchar_t line[100];
         if(current>=0 && player.grounded() && Config::stepProfile(current+1).collapseSeconds>0)
         {
-            swprintf_s(line,L"雲が消えるまで %.1f秒 · 次の足場へ！",clouds.at(current).timeRemaining(clouds.time()));
+            swprintf_s(line,gameString(L"雲が消えるまで %.1f秒 · 次の足場へ！"),clouds.at(current).timeRemaining(clouds.time()));
             uiText(x+20,y+44,line,fontMsgSmall_,Config::Ui::WARNING,446);
         }
         else if(profile.fades && !clouds.at(target).solidAt(clouds.time()))
             uiText(x+20,y+44,L"赤い縁の雲には、まだ着地できません。",fontMsgSmall_,Config::Ui::WARNING,446);
         else uiText(x+20,y+44,profile.hint,fontMsgSmall_,Config::Ui::TEXT,446);
-        if(checkpointId>=0) swprintf_s(line,L"復帰地点：%d段目 · R：最初から",checkpointId+1);
-        else swprintf_s(line,L"5段ごとに着地して復帰地点を記録。");
+        if(checkpointId>=0) swprintf_s(line,gameString(L"復帰地点：%d段目 · R：最初から"),checkpointId+1);
+        else swprintf_s(line,gameString(L"5段ごとに着地して復帰地点を記録。"));
         uiText(x+20,y+75,line,fontCaption_,Config::Ui::MUTED,446);
     }
 }
@@ -2619,10 +2976,10 @@ void Render::initCloudShader()
     if(GetEnvironmentVariableW(L"CLOUD_DXLIB_LEGACY_CLOUDS",legacy,2)==1 && legacy[0]==L'1')cloudShaderEnabled_=false;
 }
 
-bool Render::drawShaderCloud(size_t variant,const Vec3& position,const SceneEditor::Surface& material)
+bool Render::drawShaderCloud(size_t variant,const Vec3& position,float scale,const SceneEditor::Surface& material,int texture)
 {
     if(!cloudShaderActive())return false;
-    const MATRIX world=MGetTranslate(VGet(position.x,position.y,position.z));
+    const MATRIX world=MMult(MGetScale(VGet(scale,scale,scale)),MGetTranslate(VGet(position.x,position.y,position.z)));
     auto& shader=*cloudShader_;
     MATRIX view{},projection{};
     if(GetTransformToViewMatrix(&view)==-1 || GetTransformToProjectionMatrix(&projection)==-1)
@@ -2633,8 +2990,7 @@ bool Render::drawShaderCloud(size_t variant,const Vec3& position,const SceneEdit
     frame->wvp=MMult(MMult(world,view),projection);frame->world=world;
     frame->materialTintEmission={material.tint.x,material.tint.y,material.tint.z,material.emission};
     frame->materialOptions={static_cast<float>(material.shader),material.effect,material.speed,material.opacity};
-    const int image=textureGraph(material);
-    frame->textureUv={material.uv[0],material.uv[1],material.uv[2],material.uv[3]};frame->textureOptions={image>=0?1.f:0.f,1/Config::Editor::TEXTURE_WORLD_SIZE,static_cast<float>(material.alphaMode),alphaReference(material)/static_cast<float>(Config::Editor::ALPHA_CHANNEL_MAX)};
+    frame->textureUv={material.uv[0],material.uv[1],material.uv[2],material.uv[3]};frame->textureOptions={texture>=0?1.f:0.f,1/Config::Editor::TEXTURE_WORLD_SIZE,static_cast<float>(material.alphaMode),alphaReference(material)/static_cast<float>(Config::Editor::ALPHA_CHANNEL_MAX)};
     frame->shadowWvp=sceneLighting_->shadowWvp;
     frame->eyeFog={shader.eye.x,shader.eye.y,shader.eye.z,devSettings().fog?sceneFogStart_:Config::CAMERA_FAR};
     const VECTOR towardLight=VScale(sceneLighting_->lightDir,-1.0f);
@@ -2662,9 +3018,9 @@ bool Render::drawShaderCloud(size_t variant,const Vec3& position,const SceneEdit
     ok=(SetShaderConstantBuffer(shader.constants,DX_SHADERTYPE_VERTEX,Config::CLOUD_SHADER_CONSTANT_SLOT)!=-1)&&ok;
     ok=(SetShaderConstantBuffer(shader.constants,DX_SHADERTYPE_PIXEL,Config::CLOUD_SHADER_CONSTANT_SLOT)!=-1)&&ok;
     ok=(SetUseVertexShader(shader.vertex)!=-1)&&ok;ok=(SetUsePixelShader(shader.pixel)!=-1)&&ok;
-    check(SetUseTextureToShader(0,witchShadowScreen_>=0?witchShadowScreen_:image),L"Gắn bóng hình dáng hoặc ảnh dự phòng vào mây");
-    check(SetTextureAddressMode(DX_TEXADDRESS_WRAP,1),L"UV lặp shader mây");check(SetUseTextureToShader(1,image),L"Texture shader mây");
-    const auto alphaState=beginSurfaceAlpha(material,true);
+    check(SetUseTextureToShader(0,witchShadowScreen_>=0?witchShadowScreen_:texture),L"Gắn bóng hình dáng hoặc ảnh dự phòng vào mây");
+    check(SetTextureAddressMode(DX_TEXADDRESS_WRAP,1),L"UV lặp shader mây");check(SetUseTextureToShader(1,texture),L"Texture shader mây");
+    const auto alphaState=beginSurfaceAlpha(material,texture,true);
     if(ok){ok=DrawPolygon3DToShader_UseVertexBuffer(shader.tops[variant])!=-1;
         ok=(DrawPolygonIndexed3DToShader_UseVertexBuffer(shader.bottoms[variant],cloudPuffs_->indexBuffer)!=-1)&&ok;}
     endSurfaceAlpha(alphaState);
@@ -2676,15 +3032,18 @@ bool Render::drawShaderCloud(size_t variant,const Vec3& position,const SceneEdit
     return ok;
 }
 
-bool Render::outsideView(const Vec3& position,float radius)
+bool Render::outsideView(const Vec3& position,float radius,unsigned* edgePlanes) const
 {
     // Chỉ bỏ hộp nằm hoàn toàn ngoài một mặt phẳng; hộp bao camera vẫn được vẽ.
     // Dùng tọa độ thế giới cố định, không phụ thuộc ma trận của mây vừa vẽ trước đó.
-    for(const auto& plane:viewPlanes_)
+    if(edgePlanes)*edgePlanes=0;
+    for(size_t i=0;i<viewPlanes_.size();++i)
     {
+        const auto& plane=viewPlanes_[i];
         const float distance=plane[0]*position.x+plane[1]*position.y+plane[2]*position.z+plane[3];
         const float extent=radius*(std::abs(plane[0])+std::abs(plane[1])+std::abs(plane[2]));
         if(distance < -extent) return true;
+        if(edgePlanes && distance<=extent)*edgePlanes|=1u<<i;
     }
     return false;
 }
@@ -2700,19 +3059,33 @@ void Render::drawClouds(const CloudField& clouds, const Vec3& playerPos)
     MATRIX previous{};
     if(GetTransformToWorldMatrix(&previous)==-1) {check(-1,L"Đọc biến đổi thế giới");return;}
     const double sampleTime = clouds.renderTime();
-    for(int i=0;i<clouds.count();++i)
+    for(int i=0;i<clouds.platformCount();++i)
     {
-        const Cloud& c=clouds.at(i);
+        const Cloud& c=clouds.platform(i);
         const Vec3 p=c.positionAt(sampleTime);
         if(std::hypot(p.x-playerPos.x,p.z-playerPos.z)>Config::CLOUD_DRAW_DISTANCE || outsideView(p,Config::CLOUD_CULL_RADIUS)) continue;
         if(!c.solidAt(sampleTime)) continue;
-        const auto& material=surfaceFor(SceneEditor::Type::CourseCloud,c.id);
-        if(!surfacePass(material))continue;
-        if(c.id==Config::REST_ISLAND_ID) {drawRestIsland(p,material);continue;}
+        const auto& original=surfaceFor(SceneEditor::Type::CourseCloud,c.id);
+        if(!surfacePass(original))continue;
+        // Texture nằm trong bộ đệm của vật liệu gốc, còn bản sao dùng để đổi màu và độ mờ.
+        const int texture=textureGraph(original);
+        auto material=original;
+        const auto& kindTint=Config::Course::isShortcut(c.id)?Config::Course::SHORTCUT_TINT:
+            Config::CLOUD_KIND_TINT[static_cast<size_t>(Config::cloudKind(c.id))];
+        material.tint={material.tint.x*kindTint[0],material.tint.y*kindTint[1],material.tint.z*kindTint[2]};
+        const float duration=Config::stepProfile(c.id+1).collapseSeconds;
+        if(duration>0 && c.collapseStarted>=0)
+        {
+            material.alphaMode=2;
+            material.opacity*=std::clamp(c.timeRemaining(sampleTime)/duration,0.f,1.f);
+        }
+        check(SetDrawBlendMode(material.alphaMode==2?DX_BLENDMODE_ALPHA:DX_BLENDMODE_NOBLEND,static_cast<int>(255*material.opacity)),L"Độ mờ của mây");
+        if(c.id==Config::REST_ISLAND_ID) {drawRestIsland(p,material,texture);continue;}
         // Mây chỉ tịnh tiến: giữ lưới trên GPU, không chép lại tất cả đỉnh mỗi khung.
-        const MATRIX world=MGetTranslate(VGet(p.x,p.y,p.z));
+        const float scale=c.scale();
+        const MATRIX world=MMult(MGetScale(VGet(scale,scale,scale)),MGetTranslate(VGet(p.x,p.y,p.z)));
         check(SetTransformToWorld(&world),L"Vị trí mây GPU");
-        if(drawShaderCloud(c.model,p,material)) continue;
+        if(drawShaderCloud(c.model,p,scale,material,texture)) continue;
         if(material.custom())
         {
             auto tint=[&](VERTEX3D& vertex,const VERTEX3D& local) {
@@ -2725,8 +3098,8 @@ void Render::drawClouds(const CloudField& clouds, const Vec3& playerPos)
             for(size_t vertex=0;vertex<cloudPuffs_->world.size();++vertex)tint(cloudPuffs_->world[vertex],cloudPuffs_->local[c.model][vertex]);
             check(SetUseLighting(FALSE),L"Vật liệu mây dự phòng");
             check(SetTextureAddressMode(DX_TEXADDRESS_WRAP),L"UV mây dự phòng");
-            drawSurfacePolygons(top.data(),static_cast<int>(top.size()/3),material,L"Mặt mây có vật liệu");
-            drawSurfaceIndexed(cloudPuffs_->world.data(),static_cast<int>(cloudPuffs_->world.size()),cloudPuffs_->indices.data(),static_cast<int>(cloudPuffs_->indices.size()/3),material,L"Bụng mây có vật liệu");
+            drawSurfacePolygons(top.data(),static_cast<int>(top.size()/3),material,texture,L"Mặt mây có vật liệu");
+            drawSurfaceIndexed(cloudPuffs_->world.data(),static_cast<int>(cloudPuffs_->world.size()),cloudPuffs_->indices.data(),static_cast<int>(cloudPuffs_->indices.size()/3),material,texture,L"Bụng mây có vật liệu");
             continue;
         }
         check(SetUseLighting(studioLightCount_>0?TRUE:FALSE),L"Ánh sáng điểm trên mây đường dự phòng");
@@ -2734,6 +3107,7 @@ void Render::drawClouds(const CloudField& clouds, const Vec3& playerPos)
         drawCloudPuffs(c.model);
         check(SetUseLighting(FALSE),L"Khôi phục màu mây sau đèn điểm");
     }
+    check(SetDrawBlendMode(DX_BLENDMODE_NOBLEND,0),L"Khôi phục độ đục sau mây");
     check(SetTransformToWorld(&previous),L"Khôi phục biến đổi thế giới");
 }
 
@@ -2936,8 +3310,8 @@ void Render::drawCharacterShadow(const Player& player,const CloudField& clouds)
     if(!characterStyleActive() || !characterVisual_ || surfaceFor(SceneEditor::Type::PlayerStart).alphaMode==2)return;
     const double sampleTime = clouds.renderTime();
     const auto& p=player.position();int receiver=-1;float roof=-1e20f;
-    for(int i=0;i<clouds.count();++i){
-        float h=0;const int id=clouds.at(i).id;
+    for(int i=0;i<clouds.platformCount();++i){
+        float h=0;const int id=clouds.platform(i).id;
         if(clouds.supportAtTime(id,p.x,p.z,h,sampleTime) && h<=p.y+Config::WITCH_SHADOW_SURFACE_OFFSET && h>roof){receiver=id;roof=h;}
     }
     if(receiver<0)return;
@@ -3223,6 +3597,14 @@ void Render::uiPanel(int x,int y,int width,int height,int color)
 
 void Render::uiText(int x,int y,const wchar_t* value,int font,int color,int maxWidth)
 {
+    value=gameString(value);
+    if(gameUi_ && !gameJapanese_)
+    {
+        if(font==fontJapaneseHud_)font=fontHud_;
+        else if(font==fontJapaneseCaption_)font=fontCaption_;
+        else if(font==fontJapaneseMsg_)font=fontMsg_;
+        else if(font==fontJapaneseTitle_)font=fontMetric_;
+    }
     wchar_t clipped[192];const wchar_t* shown=value;
     if(maxWidth>0)
     {
@@ -3251,81 +3633,114 @@ void Render::uiKey(int x,int y,int width,const wchar_t* value)
     check(size,L"Đo nhãn phím");uiText(x+std::max(0,(width-static_cast<int>(size/uiScale_))/2),y+4,value,fontCaption_);
 }
 
+void Render::setGameJapanese(bool enabled)
+{
+    const bool changed=gameJapanese_!=enabled;
+    gameJapanese_=enabled;gameUi_=true;gameText_.setJapanese(enabled);
+    if(changed && fontHud_>=0)
+    {
+        fontFace_=enabled?Config::FONT_FACE:Config::STUDIO_FONT_FACE;
+        rebuildFonts();
+    }
+}
+
+void Render::drawLanguageSelector(bool cursorFree)
+{
+    using namespace Config::Ui;
+    if(!cursorFree)
+    {
+        uiText(LANGUAGE_X-38,LANGUAGE_Y+9,L"Ctrl",fontCaption_,MUTED,36);
+    }
+    constexpr std::array labels{L"日本語",L"Tiếng Việt"};
+    for(size_t i=0;i<labels.size();++i)
+    {
+        const int left=LANGUAGE_X+static_cast<int>(i)*(LANGUAGE_W+8);
+        const bool selected=gameJapanese_?(i==0):(i==1);
+        check(uiRoundRect(left,LANGUAGE_Y,left+LANGUAGE_W,LANGUAGE_Y+LANGUAGE_H,7,7,hexColor(SURFACE),TRUE),L"Nút ngôn ngữ");
+        if(selected)check(uiRoundRect(left,LANGUAGE_Y,left+LANGUAGE_W,LANGUAGE_Y+LANGUAGE_H,7,7,hexColor(GOLD),FALSE),L"Ngôn ngữ đang chọn");
+        const int font=i==0?fontJapaneseHud_:fontVietnamese_;
+        // Tên ngôn ngữ luôn giữ dạng bản địa.
+        check(DrawStringToHandle(uiX(left+16),uiY(LANGUAGE_Y+8),labels[i],hexColor(selected?GOLD:TEXT),font),L"Tên ngôn ngữ");
+    }
+}
+
 void Render::drawDeveloperPanel(const DeveloperMode& mode,const Player& player,const CloudField& clouds,int state)
 {
     const int x=Config::DEV_PANEL_X,y=Config::DEV_PANEL_Y,w=Config::DEV_PANEL_W;
-    uiPanel(x,y,w,Config::WINDOW_H-2*y,Config::Ui::PANEL);
-    uiText(x+24,y+16,L"デバッグメニュー",fontMsg_);
-    uiText(x+24,y+47,L"ゲームのテストと調整",fontCaption_,Config::Ui::MUTED);
+    uiPanel(x,y,w,628);
+    uiText(x+24,y+14,L"デバッグメニュー",fontMsg_,Config::Ui::TEXT,w-100);
+    uiText(x+24,y+48,L"パネル表示中は停止 · Esc / F1で戻る",fontCaption_,Config::Ui::MUTED,w-100);
     const int closeX=x+w-56;
-    check(uiRoundRect(closeX,y+12,closeX+40,y+48,8,8,hexColor(Config::Ui::SURFACE),TRUE),L"Nút đóng bảng");
-    check(uiLine(closeX+15,y+24,closeX+25,y+34,hexColor(Config::Ui::TEXT)),L"Đóng bảng nét một");
-    check(uiLine(closeX+25,y+24,closeX+15,y+34,hexColor(Config::Ui::TEXT)),L"Đóng bảng nét hai");
-    const wchar_t* tabs[]={L"環境",L"イベント",L"テスト",L"表示"};
+    check(uiRoundRect(closeX,y+12,closeX+40,y+48,8,8,hexColor(Config::Ui::SURFACE),TRUE),L"Đóng bảng thử");
+    check(uiLine(closeX+12,y+22,closeX+28,y+38,hexColor(Config::Ui::TEXT)),L"Nét đóng bảng");
+    check(uiLine(closeX+28,y+22,closeX+12,y+38,hexColor(Config::Ui::TEXT)),L"Nét đóng bảng");
+    constexpr std::array tabs{L"環境",L"イベント",L"テスト",L"表示"};
     for(int i=0;i<Config::DEV_TAB_COUNT;++i)
     {
         const int left=x+i*(w/Config::DEV_TAB_COUNT),top=Config::DEV_TAB_Y;
-        if(i==mode.tab())
-        {
-            check(uiRoundRect(left+8,top,left+w/Config::DEV_TAB_COUNT-8,top+Config::DEV_TAB_H,8,8,hexColor(Config::Ui::SURFACE),TRUE),L"Mục đang mở");
-            check(uiBox(left+20,top+Config::DEV_TAB_H-2,left+w/Config::DEV_TAB_COUNT-20,top+Config::DEV_TAB_H,hexColor(Config::Ui::GOLD),TRUE),L"Gạch mục đang mở");
-        }
-        uiText(left+22,top+9,tabs[i],fontMsgSmall_,i==mode.tab()?Config::Ui::GOLD:Config::Ui::MUTED);
+        check(uiRoundRect(left+8,top,left+w/Config::DEV_TAB_COUNT-8,top+Config::DEV_TAB_H,7,7,hexColor(i==mode.tab()?Config::Ui::HOVER:Config::Ui::SURFACE),TRUE),L"Thẻ bảng thử");
+        uiText(left+20,top+9,tabs[i],fontMsgSmall_,i==mode.tab()?Config::Ui::GOLD:Config::Ui::TEXT,w/Config::DEV_TAB_COUNT-32);
     }
+    auto control=[&](int left,int top,int width,const wchar_t* label,bool highlight)
+    {
+        check(uiRoundRect(left,top+2,left+width,top+Config::DEV_ROW_H-2,5,5,hexColor(Config::Ui::HOVER),TRUE),L"Điều khiển bảng thử");
+        if(highlight)check(uiRoundRect(left,top+2,left+width,top+Config::DEV_ROW_H-2,5,5,hexColor(Config::Ui::GOLD),FALSE),L"Focus điều khiển");
+        uiText(left+10,top+7,label,fontMsgSmall_,highlight?Config::Ui::GOLD:Config::Ui::TEXT,width-12);
+    };
     for(int i=0;i<mode.rowCount();++i)
     {
         const auto row=mode.row(i);const int top=Config::DEV_ROW_Y+i*Config::DEV_ROW_H;
         const bool focus=i==mode.focusedRow(),hover=i==mode.hoveredRow();
         const bool button=row.kind==DeveloperMode::Kind::Button;
         const bool primary=row.item==DeveloperMode::Item::Teleport || row.item==DeveloperMode::Item::ButterflyPreset;
-        const bool danger=row.item==DeveloperMode::Item::Fall;
-        const int fill=primary?Config::Ui::GOLD_DARK:danger?0x36262b:hover?Config::Ui::HOVER:Config::Ui::SURFACE;
-        if(button || focus || hover)
-            check(uiRoundRect(x+16,top+1,x+w-16,top+Config::DEV_ROW_H-3,7,7,hexColor(fill),TRUE),L"Trạng thái hàng thiết lập");
-        if(focus)
-            check(uiBox(x+16,top+9,x+19,top+Config::DEV_ROW_H-10,hexColor(Config::Ui::GOLD),TRUE),L"Dấu focus bàn phím");
-        uiText(x+30,top+7,row.label,fontMsgSmall_,danger?Config::Ui::WARNING:primary?Config::Ui::GOLD:Config::Ui::TEXT,button?w-76:Config::DEV_TRACK_X-x-46);
+        const int fill=primary?Config::Ui::GOLD_DARK:hover?Config::Ui::HOVER:Config::Ui::SURFACE;
+        check(uiRoundRect(x+16,top+1,x+w-16,top+Config::DEV_ROW_H-2,5,5,hexColor(fill),TRUE),L"Hàng tương tác");
+        if(focus)check(uiBox(x+16,top+8,x+19,top+Config::DEV_ROW_H-9,hexColor(Config::Ui::GOLD),TRUE),L"Hàng được chọn");
+        uiText(x+30,top+7,row.label,fontMsgSmall_,primary?Config::Ui::GOLD:Config::Ui::TEXT,button?w-100:Config::DEV_TRACK_X-x-48);
         const float value=mode.value(row.item);
         if(row.kind==DeveloperMode::Kind::Toggle)
+            control(Config::DEV_TRACK_X+160,top,140,value>0?L"オン":L"オフ",value>0);
+        else if(row.kind==DeveloperMode::Kind::Choice)
         {
-            const bool on=value>0;const int left=x+w-84;
-            uiText(left-56,top+7,on?L"オン":L"オフ",fontMsgSmall_,on?Config::Ui::SUCCESS:Config::Ui::MUTED);
-            check(uiRoundRect(left,top+8,left+44,top+29,10,10,hexColor(on?Config::Ui::GOLD:Config::Ui::BORDER),TRUE),L"Công tắc thiết lập");
-            check(uiCircle(left+(on?33:11),top+18,7,hexColor(Config::Ui::PANEL),TRUE),L"Núm công tắc");
+            wchar_t label[64];
+            swprintf_s(label,gameString(L"%d〜%d段で表示"),mode.settings().firstStair,mode.settings().lastStair);
+            control(Config::DEV_TRACK_X,top,Config::DEV_TRACK_W,mode.settings().region==0?label:mode.regionLabel(),focus);
         }
-        if(row.kind==DeveloperMode::Kind::Choice)
-            uiText(Config::DEV_TRACK_X,top+7,mode.regionLabel(),fontMsgSmall_,Config::Ui::GOLD,Config::DEV_TRACK_W);
-        if(row.kind==DeveloperMode::Kind::Slider)
+        else if(row.kind==DeveloperMode::Kind::Slider)
         {
-            const bool integer=row.item==DeveloperMode::Item::Stair || row.item==DeveloperMode::Item::Seed || row.item==DeveloperMode::Item::MothCount || row.item==DeveloperMode::Item::FirstStair || row.item==DeveloperMode::Item::LastStair;
+            control(Config::DEV_TRACK_X,top,34,L"−",false);
+            control(Config::DEV_PLUS_X,top,34,L"+",false);
             wchar_t label[48];
-            if(row.item==DeveloperMode::Item::Hour) {const int minutes=static_cast<int>(value*60);swprintf_s(label,L"%02d:%02d",minutes/60,minutes%60);}
-            else if(row.item==DeveloperMode::Item::TimeScale) swprintf_s(label,L"%.1f×",static_cast<double>(value));
-            else swprintf_s(label,integer?L"%.0f":L"%.2f",static_cast<double>(value));
-            uiText(Config::DEV_TRACK_X+140,top+1,label,fontCaption_,Config::Ui::GOLD,76);
-            const int trackY=top+29;
-            check(uiBox(Config::DEV_TRACK_X,trackY,Config::DEV_TRACK_X+Config::DEV_TRACK_W,trackY+3,hexColor(Config::Ui::BORDER),TRUE),L"Rãnh giá trị");
-            const int knob=Config::DEV_TRACK_X+static_cast<int>((value-row.min)/(row.max-row.min)*Config::DEV_TRACK_W);
-            check(uiBox(Config::DEV_TRACK_X,trackY,knob,trackY+3,hexColor(Config::Ui::GOLD),TRUE),L"Phần giá trị đã chọn");
-            check(uiCircle(knob,trackY+1,i==mode.draggingRow()?6:4,hexColor(Config::Ui::GOLD),TRUE),L"Điểm kéo giá trị");
+            if(row.item==DeveloperMode::Item::Hour)swprintf_s(label,L"%.2f",static_cast<double>(value));
+            else swprintf_s(label,L"%.5g",static_cast<double>(value));
+            control(Config::DEV_VALUE_X,top,Config::DEV_VALUE_W,mode.editingRow()==i?L"":label,mode.editingRow()==i || focus);
+            if(mode.editingRow()==i && mode.entryHandle()>=0)
+            {
+                check(SetKeyInputStringFont(fontMsgSmall_),L"Font ô nhập debug");
+                check(SetKeyInputDrawArea(uiX(Config::DEV_VALUE_X+5),uiY(top+3),uiX(Config::DEV_VALUE_X+Config::DEV_VALUE_W-3),uiY(top+Config::DEV_ROW_H-3),mode.entryHandle()),L"Vùng nhập số");
+                check(DrawKeyInputString(uiX(Config::DEV_VALUE_X+6),uiY(top+7),mode.entryHandle(),TRUE),L"Số đang nhập");
+                check(SetKeyInputStringFont(-1),L"Khôi phục font nhập");
+            }
+            const int trackY=top+17;
+            check(uiBox(Config::DEV_SLIDER_X,trackY,Config::DEV_SLIDER_X+Config::DEV_SLIDER_W,trackY+3,hexColor(Config::Ui::BORDER),TRUE),L"Thanh kéo debug");
+            const int knob=Config::DEV_SLIDER_X+static_cast<int>((value-row.min)/(row.max-row.min)*Config::DEV_SLIDER_W);
+            check(uiBox(Config::DEV_SLIDER_X,trackY,knob,trackY+3,hexColor(Config::Ui::GOLD),TRUE),L"Giá trị thanh kéo");
+            check(uiCircle(knob,trackY+1,6,hexColor(Config::Ui::GOLD),TRUE),L"Núm kéo debug");
         }
-        if(button) uiText(x+w-48,top+7,L"›",fontHud_,Config::Ui::GOLD);
+        else uiText(x+w-48,top+5,L"›",fontHud_,Config::Ui::GOLD);
     }
-    if (mode.tab()==3)
+    if(mode.tab()==3)
     {
-        wchar_t display[160];
-        swprintf_s(display,L"3D：%d×%d · UI：%d×%d",sceneWidth(),sceneHeight(),renderWidth_,renderHeight_);
-        uiText(x+30,326,display,fontMsgSmall_,Config::Ui::GOLD,w-60);
-        uiText(x+30,360,postProcessActive()?(hdrActive()?L"後処理：オン · 16ビットカラー":L"後処理：オン · 代替カラーバッファー"):L"元のシーンカラーを使用中",fontCaption_,Config::Ui::MUTED,w-60);
-        uiText(x+30,390,halfSkyActive()?L"空は半分の解像度 · 星は鮮明に表示":L"空は3Dシーンと同じ解像度",fontCaption_,Config::Ui::MUTED,w-60);
-        uiText(x+30,420,gpuGalaxyActive()?L"天の川の粒子をGPUで計算":L"天の川の粒子をCPUで計算",fontCaption_,Config::Ui::MUTED,w-60);
+        wchar_t stats[96];swprintf_s(stats,gameString(L"%.0f FPS · 3D %d×%d"),GetFPS(),sceneWidth(),sceneHeight());
+        uiText(x+30,326,stats,fontHud_,Config::Ui::GOLD,w-60);
+        uiText(x+30,360,gpuLabel_,fontMsgSmall_,Config::Ui::TEXT,w-60);
+        const wchar_t* states[]={L"待機",L"プレイ中",L"ゲームオーバー",L"クリア"};
+        swprintf_s(stats,gameString(L"%s · %d段目 · %.1f秒"),gameString(states[std::clamp(state,0,3)]),player.courseCloud()+1,clouds.time());
+        uiText(x+30,398,stats,fontMsgSmall_,Config::Ui::MUTED,w-60);
     }
-    check(uiLine(x+24,614,x+w-24,614,hexColor(Config::Ui::BORDER)),L"Ngăn phần trợ giúp");
-    uiText(x+24,624,mode.description(),fontCaption_,Config::Ui::MUTED,w-48);
-    uiText(x+24,646,L"Tab：タブ · 矢印：選択・調整 · Enter：実行",fontCaption_,Config::Ui::TEXT,w-48);
-    const auto position=player.position();const wchar_t* states[]={L"待機",L"プレイ中",L"ゲームオーバー",L"クリア"};
-    wchar_t stats[128];swprintf_s(stats,L"%s · %d段目 · 高さ %.1f m · %.1f秒",states[std::clamp(state,0,3)],player.supportingCloud()+1,static_cast<double>(position.y),clouds.time());
-    uiText(x+24,674,stats,fontCaption_,Config::Ui::GOLD,w-48);
+    check(uiLine(x+24,578,x+w-24,578,hexColor(Config::Ui::BORDER)),L"Phân cách trợ giúp");
+    uiText(x+24,588,mode.feedback(),fontMsgSmall_,Config::Ui::GOLD,w-48);
+    uiText(x+24,616,mode.editingRow()>=0?L"Enterで確定 · Escで取消":L"− / +で調整 · 数値をクリックして入力 · Tabでタブ切替",fontCaption_,Config::Ui::TEXT,w-48);
 }
 
 void Render::formatGpuName(const wchar_t* description, wchar_t* out, size_t outSize)
@@ -3459,6 +3874,13 @@ void Render::initOpeningScene()
     check(openingScene_->logoGraph,L"Nạp ảnh studio");
     openingScene_->gameTitleGraph=LoadGraph(Config::Opening::GAME_TITLE_IMAGE_PATH);
     check(openingScene_->gameTitleGraph,L"Nạp ảnh tên game");
+    for(size_t i=0;i<openingScene_->panels.size();++i)
+    {
+        auto& panel=openingScene_->panels[i];
+        panel.graph=LoadGraph(Config::Opening::STORY_PANELS[i].path);
+        check(panel.graph,L"Nạp khung truyện mở đầu");
+        if(panel.graph>=0)check(GetGraphSize(panel.graph,&panel.width,&panel.height),L"Kích thước khung truyện");
+    }
 }
 
 void Render::drawGameTitleArt(int x,int y,int width,int height,int alpha)
@@ -3481,7 +3903,45 @@ void Render::drawOpeningVeil(float alpha)
     check(SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0), L"Khôi phục hòa trộn sau màn chuyển");
 }
 
-void Render::drawOpening(const OpeningView& view)
+void Render::drawStory(float elapsed,bool reducedMotion)
+{
+    using namespace Config::Opening;
+    check(DrawBox(0,0,renderWidth_,renderHeight_,hexColor(STORY_PAPER),TRUE),L"Giấy nền truyện mở đầu");
+    const int current=storyIndex(elapsed);
+    auto smooth=[](float t){t=std::clamp(t,0.f,1.f);return t*t*(3-2*t);};
+    const float local=elapsed-storyStart(current),mix=smooth(local/STORY_TRANSITION);
+    auto panel=[&](int index,float time,float opacity)
+    {
+        const auto& art=openingScene_->panels[index];const auto& shot=STORY_PANELS[index];
+        if(art.graph<0 || art.width<=0 || art.height<=0 || opacity<=0)return;
+        const float progress=reducedMotion?0.f:smooth(time/shot.duration);
+        const float fit=std::min(static_cast<float>(STORY_W)/art.width,static_cast<float>(STORY_H)/art.height);
+        const int width=static_cast<int>(art.width*fit*(1+progress*STORY_ZOOM));
+        const int height=static_cast<int>(art.height*fit*(1+progress*STORY_ZOOM));
+        const int x=(Config::WINDOW_W-width)/2+static_cast<int>(shot.panX*(progress-.5f)*STORY_PAN);
+        const int y=STORY_Y+(STORY_H-height)/2+static_cast<int>(shot.panY*(progress-.5f)*STORY_PAN);
+        check(SetDrawBlendMode(DX_BLENDMODE_ALPHA,static_cast<int>(opacity*255)),L"Độ mờ khung truyện");
+        check(DrawExtendGraph(uiX(x),uiY(y),uiX(x+width),uiY(y+height),art.graph,TRUE),L"Khung truyện trôi và phóng nhẹ");
+    };
+    const int previousMode=GetDrawMode();check(SetDrawMode(DX_DRAWMODE_BILINEAR),L"Lọc khung truyện");
+    if(current>0 && mix<1)panel(current-1,STORY_PANELS[current-1].duration,1-mix);
+    panel(current,local,mix);
+    if(previousMode>=0)check(SetDrawMode(previousMode),L"Khôi phục lọc sau truyện");
+    check(SetDrawBlendMode(DX_BLENDMODE_ALPHA,static_cast<int>(mix*255)),L"Độ mờ lời kể");
+    const auto text=gameString(STORY_PANELS[current].caption);
+    const int width=GetDrawStringWidthToHandle(text,static_cast<int>(std::wcslen(text)),fontMsg_);
+    check(width,L"Căn giữa lời kể");
+    uiText((Config::WINDOW_W-static_cast<int>(std::max(0,width)/uiScale_))/2,STORY_CAPTION_Y,text,fontMsg_,STORY_INK,STORY_W);
+    check(SetDrawBlendMode(DX_BLENDMODE_NOBLEND,0),L"Khôi phục sau lời kể");
+    uiText(STORY_X,24,L"プロローグ",fontHud_,STORY_MUTED);
+    uiText(STORY_X,676,L"Space / 左クリック：次へ · Esc：スキップ",fontCaption_,STORY_MUTED);
+    wchar_t number[24];swprintf_s(number,L"%02d / %02d",current+1,static_cast<int>(STORY_PANELS.size()));
+    uiText(Config::WINDOW_W-STORY_X-88,676,number,fontCaption_,STORY_MUTED,88);
+    if(elapsed<STORY_TRANSITION)drawOpeningVeil(1-smooth(elapsed/STORY_TRANSITION));
+    if(elapsed>STORY_SECONDS-STORY_TRANSITION)drawOpeningVeil(smooth((elapsed-STORY_SECONDS+STORY_TRANSITION)/STORY_TRANSITION));
+}
+
+void Render::drawOpening(const OpeningView& view,bool reducedMotion)
 {
     if(!openingScene_)return;
     auto smoothstep=[](float e0,float e1,float x) {
@@ -3497,10 +3957,12 @@ void Render::drawOpening(const OpeningView& view)
     check(DrawBox(0,0,renderWidth_,renderHeight_,GetColor(0,0,0),TRUE),L"Nền đen mở đầu");
     if(view.stage==OpeningStage::Title)
     {
-        const int width=GetDrawStringWidthToHandle(Config::GAME_TITLE,static_cast<int>(std::wcslen(Config::GAME_TITLE)),fontJapaneseTitle_);
+        const wchar_t* title=gameString(Config::GAME_TITLE);
+        const int titleFont=gameJapanese_?fontJapaneseTitle_:fontMetric_;
+        const int width=GetDrawStringWidthToHandle(title,static_cast<int>(std::wcslen(title)),titleFont);
         check(width,L"Đo tên game trên menu");
         uiText((Config::WINDOW_W-static_cast<int>(std::max(0,width)/uiScale_))/2,
-            Config::Opening::TITLE_NAME_Y,Config::GAME_TITLE,fontJapaneseTitle_,0xe8def4);
+            Config::Opening::TITLE_NAME_Y,title,titleFont,0xe8def4);
         const int bx = Config::Opening::BTN_X, bw = Config::Opening::BTN_W;
         // Nút chính: Bắt đầu hành trình.
         {
@@ -3509,7 +3971,7 @@ void Render::drawOpening(const OpeningView& view)
             check(uiRoundRect(bx, by, bx + bw, by + bh, 6, 6, hexColor(hovered ? 0x51405a : 0x383044), TRUE), L"Nền nút bắt đầu");
             check(uiRoundRect(bx, by, bx + bw, by + bh, 6, 6, hexColor(hovered ? 0xe7c98b : 0xaa8a59), FALSE), L"Viền nút bắt đầu");
             if (focused) check(uiRoundRect(bx - 3, by - 3, bx + bw + 3, by + bh + 3, 8, 8, hexColor(0xfff0bd), FALSE), L"Focus nút bắt đầu");
-            const wchar_t* label = L"旅をはじめる";
+            const wchar_t* label = gameString(L"旅をはじめる");
             const int lw = GetDrawStringWidthToHandle(label, static_cast<int>(std::wcslen(label)), fontHud_);
             uiText(bx + std::max(0, (bw - static_cast<int>(lw / uiScale_)) / 2), by + 16, label, fontHud_, 0xf7ead3);
         }
@@ -3523,23 +3985,9 @@ void Render::drawOpening(const OpeningView& view)
             }
             check(uiRoundRect(bx, by, bx + bw, by + bh, 6, 6, hexColor(hovered ? 0x8d96b0 : 0x4b536b), FALSE), L"Viền nút thoát");
             if (focused) check(uiRoundRect(bx - 3, by - 3, bx + bw + 3, by + bh + 3, 8, 8, hexColor(0xfff0bd), FALSE), L"Focus nút thoát");
-            const wchar_t* label = L"ゲームを終了";
+            const wchar_t* label = gameString(L"ゲームを終了");
             const int lw = GetDrawStringWidthToHandle(label, static_cast<int>(std::wcslen(label)), fontMsgSmall_);
             uiText(bx + std::max(0, (bw - static_cast<int>(lw / uiScale_)) / 2), by + 10, label, fontMsgSmall_, hovered ? 0xe7ecf7 : 0xb6bfd5);
-        }
-        // Hộp kiểm: Giảm chuyển động.
-        {
-            const int by = Config::Opening::MOTION_BTN_Y, bh = Config::Opening::MOTION_BTN_H;
-            const bool hovered = view.hover == 2, focused = view.focus == 2;
-            if (focused) check(uiRoundRect(bx - 4, by - 2, bx + bw + 4, by + bh + 2, 6, 6, hexColor(0xfff0bd), FALSE), L"Focus giảm chuyển động");
-            check(uiRoundRect(bx + 2, by + 7, bx + 22, by + 27, 4, 4, hexColor(view.reducedMotion ? 0xe7c98b : (hovered ? 0x3b334a : 0x231d31)), TRUE), L"Ô giảm chuyển động");
-            check(uiRoundRect(bx + 2, by + 7, bx + 22, by + 27, 4, 4, hexColor(0x9aa6c2), FALSE), L"Viền ô giảm chuyển động");
-            if (view.reducedMotion)
-            {
-                check(uiLine(bx + 7, by + 17, bx + 11, by + 22, hexColor(0x1b1526)), L"Dấu chọn nét một");
-                check(uiLine(bx + 11, by + 22, bx + 18, by + 12, hexColor(0x1b1526)), L"Dấu chọn nét hai");
-            }
-            uiText(bx + 32, by + 8, L"動きを控えめにする", fontCaption_, hovered ? 0xf2eee8 : 0xcbd3e6);
         }
     }
     else if(view.stage==OpeningStage::Logo)
@@ -3564,6 +4012,7 @@ void Render::drawOpening(const OpeningView& view)
         drawGameTitleArt(Config::Opening::INTRO_ART_X,Config::Opening::INTRO_ART_Y,
             Config::Opening::INTRO_ART_W,Config::Opening::INTRO_ART_H,alpha);
     }
+    else if(view.stage==OpeningStage::Story)drawStory(view.elapsed,reducedMotion);
     else if(view.stage==OpeningStage::VeilOut)
     {
         drawOpeningVeil(std::clamp(view.elapsed/Config::Opening::VEIL_OUT_SECONDS,0.0f,1.0f));
@@ -3579,129 +4028,135 @@ void Render::drawOpening(const OpeningView& view)
     check(SetWriteZBuffer3D(TRUE),L"Khôi phục ghi Z-buffer sau màn mở đầu");
 }
 
-void Render::drawGameplayCard(const Player& player, const CloudField& clouds, const LandingMarker& marker, int checkpointId)
+void Render::drawTutorial(float elapsed,bool reducedMotion,Config::Tutorial::Lesson lesson,float lessonElapsed)
 {
-    const int x = Config::Ui::SAFE, y = Config::WINDOW_H - 172, w = 724, h = 148;
-    uiPanel(x, y, w, h);
-    uiText(x + 20, y + 12, L"助走 · Shift：加速 · Space：二段ジャンプ", fontMsgSmall_, Config::Ui::GOLD);
-    wchar_t chargeText[32];
-    if (player.grounded()) swprintf_s(chargeText, L"%d%%", static_cast<int>(player.jumpCharge() * 100));
-    else swprintf_s(chargeText, player.canDoubleJump() ? L"1 / 2" : L"2 / 2");
-    uiText(x + w - 76, y + 12, chargeText, fontMsgSmall_, Config::Ui::GOLD);
-
-    const float fraction = player.grounded() ? player.jumpCharge() : (player.canDoubleJump() ? 0.5f : 1.0f);
-    const int barW = w - 40;
-    check(uiBox(x + 20, y + 38, x + 20 + barW, y + 43, hexColor(Config::Ui::BORDER), TRUE), L"Rãnh đà nhảy");
-    check(uiBox(x + 20, y + 38, x + 20 + static_cast<int>(barW * fraction), y + 43, hexColor(Config::Ui::GOLD), TRUE), L"Thanh đà nhảy");
-
-    const bool nextAimed = marker.visible && marker.cloudId>=0 && player.supportingCloud()>=0 && marker.cloudId > player.supportingCloud();
-    const wchar_t* jumpLine = player.grounded() ?
-        (nextAimed ? L"Space：ジャンプ · 次の雲へ向いています" : L"Space：ジャンプ · 雲の端まで助走をつけよう") :
-        (player.canDoubleJump() ? L"Spaceをもう一度：空中でもう一度ジャンプ可能" : L"二段ジャンプ使用済み · WASDで着地点を調整");
-    uiText(x + 20, y + 52, jumpLine, fontCaption_, Config::Ui::MUTED, w - 40);
-
-    const double sampleTime = clouds.renderTime();
-    const int current = player.supportingCloud();
-    const int target = std::clamp(current + 1, 0, Config::STAIR_COUNT - 1);
-    const auto& profile = Config::stepProfile(target + 1);
-    wchar_t guideLine[180];
-    int guideColor = Config::Ui::TEXT;
-    if(current<-1)
+    using namespace Config::Tutorial;
+    const bool intro=elapsed<INTRO_SECONDS;
+    if(lesson==Lesson::None && !intro)return;
+    float blend=std::clamp((elapsed-TITLE_HOLD)/TITLE_FLIGHT,0.f,1.f);
+    blend=blend*blend*(3-2*blend);
+    if(reducedMotion)blend=elapsed>=TITLE_HOLD?1.f:0.f;
+    const int x=PANEL_X,y=PANEL_Y,w=PANEL_W;
+    const float visibility=intro?blend:std::clamp((holdSeconds(lesson)+FADE_SECONDS-lessonElapsed)/FADE_SECONDS,0.f,1.f);
+    const int alpha=static_cast<int>(255*visibility);
+    const bool controls=intro || lesson==Lesson::Controls;
+    if(alpha>0)
     {
-        swprintf_s(guideLine,player.grounded()?L"足場の上 · Space：ジャンプ · 雲の進行度は維持されます":L"足場からジャンプ中 · WASDで着地点を調整");
+        check(SetDrawBlendMode(DX_BLENDMODE_ALPHA,alpha),L"Độ mờ hướng dẫn theo chặng");
+        check(uiRoundRect(x,y,x+w,y+(controls?PANEL_H:LESSON_H),Config::Ui::RADIUS,Config::Ui::RADIUS,hexColor(Config::Ui::PANEL),TRUE),L"Thẻ hướng dẫn theo chặng");
     }
-    else if (current == Config::REST_ISLAND_ID && player.grounded())
+    if(alpha>0 && controls)
     {
-        const auto base = clouds.cloudPositionAt(Config::REST_ISLAND_ID, sampleTime);
-        const auto p = player.position();
-        const bool nearNote = std::hypot(p.x - base.x - Config::REST_BENCH_X, p.z - base.z - Config::REST_BENCH_Z) < Config::REST_NOTE_RADIUS;
-        if (nearNote)
+        auto key=[&](int left,int top,int width,const wchar_t* label)
         {
-            swprintf_s(guideLine, L"残された手記 · 誰かが空飛ぶ薬を探していた。次の手がかりは庭園の上に。");
-            guideColor = Config::Ui::GOLD;
-        }
-        else
-        {
-            swprintf_s(guideLine, L"憩いの島 · 誰かが空飛ぶ薬を探していた。左のベンチに手記がある。");
-        }
+            check(uiRoundRect(left,top,left+width,top+KEY_SIZE,7,7,hexColor(Config::Ui::HOVER),TRUE),L"Phím hướng dẫn lớn");
+            check(uiRoundRect(left,top,left+width,top+KEY_SIZE,7,7,hexColor(Config::Ui::BORDER),FALSE),L"Viền phím hướng dẫn");
+            const int pixels=GetDrawStringWidthToHandle(label,static_cast<int>(std::wcslen(label)),fontMsg_);
+            check(pixels,L"Căn chữ trên phím");
+            uiText(left+(width-static_cast<int>(pixels/uiScale_))/2,top+5,label,fontMsg_,Config::Ui::TEXT,width);
+        };
+        key(x+64,y+58,KEY_SIZE,L"W");
+        key(x+16,y+106,KEY_SIZE,L"A");key(x+64,y+106,KEY_SIZE,L"S");key(x+112,y+106,KEY_SIZE,L"D");
+        uiText(x+194,y+93,L"移動",fontMsg_,Config::Ui::TEXT,w-210);
+        key(x+16,y+170,140,L"Space");
+        uiText(x+194,y+175,L"ジャンプ",fontMsg_,Config::Ui::TEXT,w-210);
+        uiText(x+16,y+228,L"マウスで見回して、次の雲へ。",fontHud_,Config::Ui::GOLD,w-32);
+        uiText(x+16,y+258,L"Spaceを離してもう一度押すと二段ジャンプ。",fontMsgSmall_,Config::Ui::MUTED,w-32);
     }
-    else if (current >= 0 && player.grounded() && Config::stepProfile(current + 1).collapseSeconds > 0)
+    else if(alpha>0)
     {
-        swprintf_s(guideLine, L"雲が消えるまで %.1f秒 · 次の足場へ！", clouds.at(current).timeRemaining(sampleTime));
-        guideColor = Config::Ui::WARNING;
+        const int kind=static_cast<int>(lesson)-static_cast<int>(Lesson::Normal);
+        const wchar_t* titles[]={L"白い雲",L"水色の雲",L"灰黒い雲",L"ピンクの雲"};
+        const wchar_t* first[]={L"白い雲は動かず、消えません。",L"水色の雲は行ったり来たりします。",L"灰黒い雲は着地すると消え始めます。",L"ピンクの雲は着地すると前へ弾みます。"};
+        const wchar_t* second[]={L"ここで休んで、次の雲へ跳ぼう。",L"近づいたら乗り、次の足場へ。",L"消える前に、次の雲へ跳ぼう。",L"WASDで空中の着地点を調整しよう。"};
+        const auto& tint=Config::CLOUD_KIND_TINT[kind];
+        const auto color=GetColor(static_cast<int>(tint[0]*255),static_cast<int>(tint[1]*255),static_cast<int>(tint[2]*255));
+        check(uiCircle(x+34,y+36,16,color,TRUE),L"Màu loại mây đang học");
+        check(uiCircle(x+34,y+36,17,hexColor(Config::Ui::TEXT),FALSE),L"Viền mẫu màu mây");
+        uiText(x+68,y+16,titles[kind],fontMsg_,Config::Ui::TEXT,w-84);
+        uiText(x+16,y+78,first[kind],fontHud_,Config::Ui::TEXT,w-32);
+        uiText(x+16,y+112,second[kind],fontHud_,Config::Ui::GOLD,w-32);
     }
-    else if (profile.fades && !clouds.at(target).solidAt(sampleTime))
-    {
-        swprintf_s(guideLine, L"%s · 雲が明るくなるまで着地できません。", profile.name);
-        guideColor = Config::Ui::WARNING;
-    }
-    else
-    {
-        swprintf_s(guideLine, L"%s · %s", profile.name, profile.hint);
-    }
-    uiText(x + 20, y + 80, guideLine, fontMsgSmall_, guideColor, w - 40);
-
-    wchar_t controlsLine[160];
-    if (checkpointId >= 0)
-    {
-        swprintf_s(controlsLine, L"復帰：%d段 · マウス：視点 · Q/E：回転 · R：最初から · F1：デバッグ · F4：編集 · F11：全画面", checkpointId + 1);
-    }
-    else
-    {
-        swprintf_s(controlsLine, L"マウス：視点 · Q/E：回転 · R：最初から · F1：デバッグ · F4：編集 · F11：全画面");
-    }
-    uiText(x + 20, y + 114, controlsLine, fontCaption_, Config::Ui::MUTED, w - 40);
+    check(SetDrawBlendMode(DX_BLENDMODE_NOBLEND,0),L"Khôi phục sau thẻ hướng dẫn");
+    if(!controls)return;
+    const wchar_t* title=gameString(L"チュートリアル");
+    const int font=gameJapanese_?fontJapaneseTitle_:fontMetric_;
+    const int width=GetDrawStringWidthToHandle(title,static_cast<int>(std::wcslen(title)),font);
+    check(width,L"Độ rộng tiêu đề hướng dẫn");
+    const float scale=1.25f+(.5f-1.25f)*blend;
+    const float left=(Config::WINDOW_W-width/uiScale_*1.25f)*.5f;
+    const float tx=left+(x+16-left)*blend,ty=Config::WINDOW_H*.4f+(y+8-Config::WINDOW_H*.4f)*blend;
+    if(blend<1)drawOpeningVeil((1-blend)*.2f);
+    check(SetDrawBlendMode(DX_BLENDMODE_ALPHA,intro?255:alpha),L"Độ mờ tiêu đề hướng dẫn");
+    check(DrawExtendStringToHandle(uiX(static_cast<int>(tx)),uiY(static_cast<int>(ty)),scale,scale,title,hexColor(Config::Ui::GOLD),font),L"Tiêu đề bay vào hướng dẫn");
+    check(SetDrawBlendMode(DX_BLENDMODE_NOBLEND,0),L"Khôi phục sau tiêu đề hướng dẫn");
 }
 
-void Render::drawHud(int score,float altitude,int checkpointId,int supportCloud)
+void Render::drawDreamWelcome(float elapsed)
 {
-    if (devSettings().region==1)
+    using namespace Config::Tutorial;
+    if(elapsed<0 || elapsed>=WELCOME_SECONDS)return;
+    float opacity=std::min(std::clamp(elapsed/WELCOME_FADE_IN,0.f,1.f),
+        std::clamp((WELCOME_SECONDS-elapsed)/WELCOME_FADE_OUT,0.f,1.f));
+    opacity=opacity*opacity*(3-2*opacity);
+    check(SetDrawBlendMode(DX_BLENDMODE_ALPHA,static_cast<int>(opacity*210)),L"Nền lời dẫn miền mơ");
+    check(uiRoundRect(WELCOME_X,WELCOME_Y,WELCOME_X+WELCOME_W,WELCOME_Y+WELCOME_H,18,18,hexColor(Config::Ui::PANEL),TRUE),L"Lời dẫn không chặn gameplay");
+    check(SetDrawBlendMode(DX_BLENDMODE_ALPHA,static_cast<int>(opacity*255)),L"Chữ miền mơ hiện rồi mờ dần");
+    auto centered=[&](const wchar_t* text,int y,int font,int color)
     {
-        wchar_t range[48];swprintf_s(range,L"%d〜%d段",devSettings().firstStair,devSettings().lastStair);
-        uiPanel(Config::Ui::SAFE,148,280,40);
-        uiText(44,157,L"蝶の領域テスト",fontMsgSmall_,Config::Ui::LAVENDER);
-        uiText(200,159,range,fontCaption_,Config::Ui::MUTED,84);
+        text=gameString(text);
+        const int width=GetDrawStringWidthToHandle(text,static_cast<int>(std::wcslen(text)),font);
+        check(width,L"Căn giữa lời dẫn miền mơ");
+        uiText((Config::WINDOW_W-static_cast<int>(std::max(0,width)/uiScale_))/2,y,text,font,color,WELCOME_W-48);
+    };
+    centered(L"魔法は、あなたの想像力からしか",WELCOME_Y+34,fontMsg_,Config::Ui::TEXT);
+    centered(L"生まれない。",WELCOME_Y+78,fontMsg_,Config::Ui::TEXT);
+    centered(L"ドリームコアの地",WELCOME_Y+151,fontMsg_,Config::Ui::GOLD);
+    check(SetDrawBlendMode(DX_BLENDMODE_NOBLEND,0),L"Khôi phục sau lời dẫn miền mơ");
+}
+
+void Render::drawGameplayCard(const Player& player,const CloudField& clouds,const LandingMarker&,int)
+{
+    const int support=player.supportingCloud();
+    if(!player.grounded() || support<0)return;
+    wchar_t text[160]{};
+    int color=Config::Ui::TEXT;
+    if(support<Config::STAIR_COUNT && Config::stepProfile(support+1).collapseSeconds>0)
+    {
+        swprintf_s(text,gameString(L"雲が消えるまで %.1f秒"),clouds.at(support).timeRemaining(clouds.renderTime()));
+        color=Config::Ui::WARNING;
     }
-    const int x=Config::Ui::SAFE,y=Config::Ui::SAFE,w=372,h=114;
-    uiPanel(x,y,w,h);
-    wchar_t line[128];
-    swprintf_s(line,L"旅の記録 · %d / %d",score+1,Config::STAIR_COUNT);
-    uiText(x+20,y+12,line,fontHud_,Config::Ui::GOLD,w-40);
-
-    const int meters = std::max(0, static_cast<int>(std::lround(altitude)));
-    if (checkpointId >= 0) swprintf_s(line, L"高さ：%d m · 復帰地点：%d段目", meters, checkpointId + 1);
-    else swprintf_s(line, L"高さ：%d m · 復帰地点：なし", meters);
-    uiText(x+20,y+42,line,fontMsgSmall_,Config::Ui::TEXT,w-40);
-
-    const int activeSupport = supportCloud >= 0 ? supportCloud : score;
-    const int totalMinutes = static_cast<int>(std::fmod(std::max(0.0f, currentHour_), 24.0f) * 60.0f);
-    const wchar_t* zone = oceanState_.amount>.5f?L"空に浮かぶ海 · 20〜40段":butterflyRegion(activeSupport) ? L"蝶の領域 · 1〜19段" : L"雲の階段の上で";
-    swprintf_s(line, L"%s  ·  %02d:%02d", zone, (totalMinutes / 60) % 24, totalMinutes % 60);
-    uiText(x+20,y+69,line,fontCaption_,butterflyRegion(activeSupport)?Config::Ui::LAVENDER:Config::Ui::MUTED,w-40);
-
-    const int barY=y+96;
-    check(uiBox(x+20,barY,x+w-20,barY+4,hexColor(Config::Ui::BORDER),TRUE),L"Rãnh hành trình");
-    check(uiBox(x+20,barY,x+20+(w-40)*(score+1)/Config::STAIR_COUNT,barY+4,hexColor(Config::Ui::GOLD),TRUE),L"Tiến độ hành trình");
-
-    if(!developer_ || !developer_->open())
+    else if(support==Config::REST_ISLAND_ID)
     {
-        const int rw = 304, rh = 96, rx = Config::WINDOW_W - Config::Ui::SAFE - rw, ry = Config::Ui::SAFE;
-        uiPanel(rx, ry, rw, rh);
-        uiText(rx + 20, ry + 12, L"4CrownStudio", fontHud_, Config::Ui::GOLD);
-        uiKey(rx + rw - 54, ry + 11, 36, L"F1");
-        const float fps = GetFPS();
-        if (fps > 0) swprintf_s(line, L"%.0f FPS  ·  %s  ·  3D %d×%d", fps, gpuLabel_, sceneWidth(), sceneHeight());
-        else swprintf_s(line, L"FPS計測中 · %s · 3D %d×%d", gpuLabel_, sceneWidth(), sceneHeight());
-        uiText(rx + 20, ry + 42, line, fontCaption_, Config::Ui::TEXT, rw - 40);
-        swprintf_s(line, L"F2: %s  ·  F3: %s",
-            cloudShaderActive() ? L"柔らかな雲" : L"従来の雲",
-            characterStyleActive() ? L"トゥーン・影" : L"従来のキャラクター");
-        uiText(rx + 20, ry + 66, line, fontCaption_, Config::Ui::MUTED, rw - 40);
-        if (developer_ && developer_->enabled())
-        {
-            uiPanel(rx, ry + rh + 8, rw, 30);
-            uiText(rx + 20, ry + rh + 14, L"デバッグ中（F1）", fontCaption_, Config::Ui::GOLD, rw - 40);
-        }
+        const auto base=clouds.cloudPosition(support),p=player.position();
+        if(std::hypot(p.x-base.x-Config::REST_BENCH_X,p.z-base.z-Config::REST_BENCH_Z)>=Config::REST_NOTE_RADIUS)return;
+        wcscpy_s(text,gameString(L"手記 · 誰かが空飛ぶ薬を探していた。"));
+    }
+    else return;
+    uiPanel(Config::Ui::SAFE,Config::WINDOW_H-88,560,54);
+    uiText(Config::Ui::SAFE+16,Config::WINDOW_H-72,text,fontHud_,color,528);
+}
+
+void Render::drawHud(int score,float,int checkpointId,int supportCloud,int direction)
+{
+    const int stair=std::clamp(supportCloud>=0?supportCloud:score,0,Config::STAIR_COUNT-1)+1;
+    const int x=Config::Ui::SAFE,y=Config::Ui::SAFE;
+    uiPanel(x,y,224,116);
+    uiText(x+16,y+8,L"段数",fontMsgSmall_,Config::Ui::MUTED,92);
+    wchar_t value[32];swprintf_s(value,gameString(L"%02d"),stair);
+    uiText(x+13,y+23,value,fontMetric_,Config::Ui::TEXT,110);
+    swprintf_s(value,gameString(L"/ %d"),Config::STAIR_COUNT);
+    uiText(x+121,y+65,value,fontHud_,Config::Ui::MUTED,86);
+    if(checkpointId>=0)
+    {
+        swprintf_s(value,gameString(L"復帰 %d段"),checkpointId+1);
+        uiText(x+16,y+94,value,fontCaption_,Config::Ui::GOLD,192);
+    }
+    uiText(x+6,y+126,direction>0?L"前進 →":L"← 後退",fontHud_,Config::Ui::TEXT,210);
+    if(stair==Config::Course::SHORTCUT_BANK)
+    {
+        uiPanel(x,y+162,336,46);
+        uiText(x+12,y+173,L"水色の渡し雲 · 金色の近道",fontCaption_,Config::Ui::TEXT,312);
     }
 }
 
@@ -3727,7 +4182,7 @@ void Render::drawCenterLines(const wchar_t* const* lines, const int* fonts, int 
     uiPanel(left,y-32,width,total+64,Config::Ui::PANEL);
     for (int i = 0; i < lineCount; ++i)
     {
-        const int w = GetDrawStringWidthToHandle(lines[i], static_cast<int>(std::wcslen(lines[i])), fonts[i]);
+        const int w = GetDrawStringWidthToHandle(gameString(lines[i]), static_cast<int>(std::wcslen(gameString(lines[i]))), fonts[i]);
         check(w, L"GetDrawStringWidthToHandle");
         uiText((Config::WINDOW_W-std::min(width-48,std::max(0,static_cast<int>(w/uiScale_))))/2,y,lines[i],fonts[i],i==0?Config::Ui::GOLD:Config::Ui::TEXT,width-48);
         y += fontSize(fonts[i]) + gap;
@@ -3754,11 +4209,10 @@ void Render::drawStepSignals(const Player& player,const CloudField& clouds)
         check(SetDrawBlendMode(DX_BLENDMODE_ALPHA,alpha),L"Làm mờ viền theo cự ly sương");
         const auto& profile=Config::stepProfile(cloud.id+1);const bool active=cloud.solidAt(sampleTime);
         const bool next=cloud.id==player.supportingCloud()+1;
-        if(!active || (cloud.collapseStarted>=0 && profile.collapseSeconds>0) || profile.colorCycle || Config::isCheckpointStair(cloud.id+1) || (next && profile.fades))
+        if(!active || Config::Course::spring(cloud.id+1) || (cloud.collapseStarted>=0 && profile.collapseSeconds>0) || profile.colorCycle || (next && profile.fades))
         {
-            int color=!active?Config::Ui::WARNING:Config::isCheckpointStair(cloud.id+1)?Config::Ui::GOLD:
+            const int color=!active?Config::Ui::WARNING:
                 profile.collapseSeconds>0?Config::Ui::WARNING:Config::Ui::LAVENDER;
-            if(profile.colorCycle)color=static_cast<int>(sampleTime)%2?Config::Ui::LAVENDER:Config::Ui::GOLD;
             const auto& surface=clouds.surface(cloud.model);const auto& outline=surface.outline();
             for(size_t edge=0;edge<outline.size();++edge)
             {
@@ -3768,9 +4222,6 @@ void Render::drawStepSignals(const Player& player,const CloudField& clouds)
                 check(DrawLine3D(VGet(p.x+a.x,p.y+height+Config::STEP_SIGNAL_OFFSET,p.z+a.z),VGet(p.x+b.x,p.y+other+Config::STEP_SIGNAL_OFFSET,p.z+b.z),hexColor(color)),L"Viền mây an toàn/cảnh báo");
             }
         }
-        if(next && profile.amplitude>0)
-            check(DrawLine3D(VGet(cloud.x-profile.amplitude,cloud.y+Config::CLOUD_TOP_OFFSET,cloud.z),
-                VGet(cloud.x+profile.amplitude,cloud.y+Config::CLOUD_TOP_OFFSET,cloud.z),hexColor(Config::Ui::GOLD)),L"Quỹ đạo mây");
     }
     check(SetDrawBlendMode(DX_BLENDMODE_NOBLEND,0),L"Khôi phục độ trong sau viền");
     check(SetWriteZBuffer3D(TRUE),L"Khôi phục ghi độ sâu sau viền");
@@ -3780,10 +4231,49 @@ void Render::drawStepSignals(const Player& player,const CloudField& clouds)
     check(SetUseLighting(TRUE),L"Khôi phục ánh sáng tín hiệu");
 }
 
+void Render::drawEncounter(const EnvironmentRegion& environment,const CloudField& clouds)
+{
+    if(!Config::Course::CORE_ATTACKS_ENABLED)return;
+    const auto& attack=environment.encounter();
+    if(attack.target<0 || attack.phase==EnvironmentRegion::Attack::Waiting)return;
+    const double time=clouds.renderTime();
+    Vec3 point=clouds.cloudPositionAt(attack.target,time);
+    clouds.supportAtTime(attack.target,point.x,point.z,point.y,time);
+    check(SetUseLighting(FALSE),L"Cảnh báo hiểm họa");
+    check(SetWriteZBuffer3D(FALSE),L"Độ sâu dấu ngắm");
+    const auto red=GetColor(255,88,96);
+    const float radius=Config::Course::RING_RADIUS;
+    for(int i=0;i<Config::ENV_RUNE_SEGMENTS;++i)
+    {
+        const float a=i*Config::FULL_TURN/Config::ENV_RUNE_SEGMENTS,b=(i+1)*Config::FULL_TURN/Config::ENV_RUNE_SEGMENTS;
+        float ax=point.x+radius*std::cos(a),az=point.z+radius*std::sin(a),ay=point.y;
+        float bx=point.x+radius*std::cos(b),bz=point.z+radius*std::sin(b),by=point.y;
+        clouds.supportAtTime(attack.target,ax,az,ay,time);clouds.supportAtTime(attack.target,bx,bz,by,time);
+        check(DrawLine3D(VGet(ax,ay+.15f,az),VGet(bx,by+.15f,bz),red),L"Vòng đỏ khóa mây");
+    }
+    check(DrawLine3D(VGet(point.x-radius,point.y+.25f,point.z),VGet(point.x+radius,point.y+.25f,point.z),red),L"Tâm dấu ngắm ngang");
+    check(DrawLine3D(VGet(point.x,point.y+.25f,point.z-radius),VGet(point.x,point.y+.25f,point.z+radius),red),L"Tâm dấu ngắm dọc");
+    if(!attack.ocean && attack.phase==EnvironmentRegion::Attack::Strike)
+    {
+        const auto anchor=clouds.cloudPositionAt(Config::MOTH_LAST_CLOUD_ID,0);
+        const VECTOR eye=VGet(anchor.x+Config::Dream::WATCHER_SIDE,
+            anchor.y+Config::Dream::WATCHER_HEIGHT+Config::Dream::WATCHER_BOB*static_cast<float>(std::sin(time*Config::Dream::WATCHER_RATE)),
+            anchor.z+Config::Dream::WATCHER_DEPTH);
+        check(SetCameraNearFar(Config::CAMERA_NEAR,Config::Dream::WATCHER_FAR),L"Tầm nhìn tia mắt");
+        check(SetFogEnable(FALSE),L"Tia xuyên cảnh");
+        check(DrawCylinder3D(eye,VGet(point.x,point.y+Config::Course::TARGET_LIFT,point.z),Config::Course::LASER_RADIUS,8,red,red,TRUE),L"Laser vào mây đã khóa");
+        check(DrawSphere3D(VGet(point.x,point.y+Config::Course::TARGET_LIFT,point.z),Config::Course::IMPACT_RADIUS,8,red,red,TRUE),L"Điểm chạm laser");
+        check(SetCameraNearFar(Config::CAMERA_NEAR,Config::CAMERA_FAR),L"Khôi phục camera sau laser");
+        check(SetFogEnable(devSettings().fog?TRUE:FALSE),L"Khôi phục sương sau laser");
+    }
+    check(SetWriteZBuffer3D(TRUE),L"Khôi phục độ sâu sau đòn");
+    check(SetUseLighting(TRUE),L"Khôi phục ánh sáng sau đòn");
+}
+
 void Render::drawNavigation(const Player& player, const CloudField& clouds)
 {
     const double sampleTime = clouds.renderTime();
-    const int id=player.supportingCloud()+1;
+    const int id=player.courseCloud()+1;
     if(id>0 && id<clouds.count())
     {
         const Vec3 p=clouds.cloudPositionAt(id, sampleTime);
@@ -3799,7 +4289,7 @@ void Render::drawNavigation(const Player& player, const CloudField& clouds)
             if(std::abs(left+42-actorX)>=90 || std::abs(top+17-actorY)>=150)
             {
                 const bool solid = clouds.at(id).solidAt(sampleTime);
-                wchar_t label[32];swprintf_s(label,solid?L"%d段目":L"非実体 · %d",id+1);uiPanel(left,top,84,34);
+                wchar_t label[32];swprintf_s(label,gameString(solid?L"%d段目":L"非実体 · %d"),id+1);uiPanel(left,top,84,34);
                 uiText(left+12,top+6,label,fontMsgSmall_,solid?Config::Ui::TEXT:Config::Ui::WARNING);
             }
         }
@@ -3824,14 +4314,14 @@ void Render::drawReadyMessage()
     uiText(x+28,y+139,L"Shift：加速 · Spaceをもう一度：二段ジャンプ",fontCaption_,Config::Ui::MUTED,648);
 }
 
-void Render::drawOverMessage(int score, bool canRestart,int checkpointId)
+void Render::drawOverMessage(int score, bool canRestart,int checkpointId,const wchar_t* cause)
 {
     wchar_t scoreLine[64];
-    swprintf_s(scoreLine, L"%d / %d段まで到達", score+1,Config::STAIR_COUNT);
+    swprintf_s(scoreLine, gameString(L"%d / %d段まで到達"), score+1,Config::STAIR_COUNT);
     wchar_t retry[100];
-    if(checkpointId>=0)swprintf_s(retry,L"Space / 左クリック · %d段目から再開",checkpointId+1);
-    else swprintf_s(retry,L"Space / 左クリック · 再挑戦");
-    const wchar_t* lines[] = {L"海に落ちてしまった",scoreLine,retry};
+    if(checkpointId>=0)swprintf_s(retry,gameString(L"Space / 左クリック · %d段目から再開"),checkpointId+1);
+    else swprintf_s(retry,gameString(L"Space / 左クリック · 再挑戦"));
+    const wchar_t* lines[] = {cause?cause:L"海に落ちてしまった",scoreLine,retry};
     const int fonts[] = { fontMsg_, fontMsgSmall_, fontMsgSmall_ };
     drawCenterLines(lines, fonts, canRestart ? 3 : 2);
 }
@@ -3843,11 +4333,33 @@ void Render::drawPausedMessage()
     drawCenterLines(lines, fonts, 2);
 }
 
-void Render::drawQuitConfirmMessage()
+void Render::drawPauseMenu(int focus,int hover)
 {
-    const wchar_t* lines[] = { L"旅を終えますか？", L"Escをもう一度 · ゲームを終了", L"Space / 左クリック · 旅を続ける" };
-    const int fonts[] = { fontMsg_, fontMsgSmall_,fontMsgSmall_ };
-    drawCenterLines(lines, fonts, 3);
+    using namespace Config::PauseMenu;
+    using namespace Config::Ui;
+    drawOpeningVeil(static_cast<float>(SCRIM_ALPHA)/255.0f);
+    uiPanel(X,Y,WIDTH,HEIGHT);
+
+    const auto centered=[&](int y,const wchar_t* label,int font,int color)
+    {
+        label=gameString(label);
+        const int width=GetDrawStringWidthToHandle(label,static_cast<int>(std::wcslen(label)),font);
+        check(width,L"Đo chữ menu tạm dừng");
+        uiText(X+(WIDTH-static_cast<int>(std::max(0,width)/uiScale_))/2,y,label,font,color,WIDTH-2*BUTTON_INSET);
+    };
+    centered(Y+23,L"一時停止",fontMsg_,TEXT);
+    constexpr std::array<const wchar_t*,ITEM_COUNT> labels{L"旅を続ける",L"タイトルに戻る",L"ゲームを終了"};
+    for(int item=0;item<ITEM_COUNT;++item)
+    {
+        const int top=buttonTop(item);
+        const bool active=item==focus || item==hover;
+        check(uiRoundRect(X+BUTTON_INSET,top,X+WIDTH-BUTTON_INSET,top+BUTTON_HEIGHT,RADIUS,RADIUS,
+            hexColor(active?HOVER:SURFACE),TRUE),L"Nút menu tạm dừng");
+        if(item==focus)check(uiRoundRect(X+BUTTON_INSET,top,X+WIDTH-BUTTON_INSET,top+BUTTON_HEIGHT,RADIUS,RADIUS,
+            hexColor(LAVENDER),FALSE),L"Nút được chọn trong menu tạm dừng");
+        centered(top+13,labels[item],fontHud_,TEXT);
+    }
+    centered(Y+278,L"Escで閉じる · Enterで決定",fontCaption_,MUTED);
 }
 
 void Render::applyOceanLighting()

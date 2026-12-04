@@ -3,7 +3,7 @@
 #include "Config.h"
 #include <array>
 
-// Âm miền bướm dùng cùng tiến độ chuyển world, không chạy trở lại sau bậc 40.
+// Nhạc Dream Core dùng cùng tiến độ chuyển world, không chạy trở lại sau bậc 40.
 class ButterflyAudio
 {
 public:

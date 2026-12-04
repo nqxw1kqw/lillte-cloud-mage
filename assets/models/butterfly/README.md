@@ -9,6 +9,10 @@ Nguồn: https://polyfork.dev/asset/butterfly-base. Shin cung cấp gói
 - `butterfly.x`: bản DirectX text cho DxLib, chuyển bằng script trong thư mục này.
 - `butterfly.mv1`: bản dùng trực tiếp với `MV1LoadModel`, lưu bằng DxLib 3.24f.
 - `preview.png`: ảnh chụp thật khi vẽ bản MV1 trong DxLib.
+- `butterfly-lod.png` chứa hoa văn chiếu từ model Polyfork cho bốn cánh và hai
+  mặt thân. Game nhuộm màu theo `Config.h` rồi vẽ các con ở xa trong một lô.
+- `bake_lod.py` tái tạo hoa văn và các mặt phẳng trong `src/ButterflyLodData.h`
+  bằng Python, NumPy và Pillow.
 - `convert_glb_to_x.py`: công cụ chuyển riêng cho model này; cần Python và NumPy
   (đã dùng Python 3.12 và NumPy 2.5.4). Không thêm thư viện vào game.
 - `README_original.txt`, `LICENSE.txt`: tài liệu nguyên gốc của gói tải.
@@ -57,8 +61,9 @@ Chọn cách phân phối mesh theo CC BY 4.0 trong giấy phép đi kèm:
 Butterfly by Polyfork (https://polyfork.dev/asset/butterfly-base), CC BY 4.0.
 
 Nghĩa: Bướm của Polyfork, giấy phép CC BY 4.0.
-Thay đổi: chuyển GLB sang X/MV1, đổi hệ tọa độ, chuyển màu thành vật liệu,
-lấy mẫu lại animation. Giữ ghi công này khi phân phối cùng game.
+Bản dùng trong game chuyển GLB sang X/MV1, đổi hệ tọa độ, chuyển màu thành
+vật liệu, lấy mẫu lại animation và chiếu hoa văn lên bản LOD 12 tam giác.
+Giữ ghi công này khi phân phối cùng game.
 
 ## Kiểm tra ngày 2026-11-25
 

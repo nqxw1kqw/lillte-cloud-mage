@@ -75,7 +75,7 @@ bool SceneEditor::prefabBranch(int root,std::vector<int>& branch) const
 {
     std::array<bool,Config::Editor::MAX_OBJECTS> visited{};
     auto visit=[&](auto&& self,int index,int depth)->bool {
-        if(index<0 || index>=count_ || visited[index] || depth>Config::Editor::MAX_NODE_DEPTH || at(index).type==Type::Island || gameplay(at(index).type))return false;
+        if(index<0 || index>=count_ || visited[index] || depth>Config::Editor::MAX_NODE_DEPTH || at(index).type==Type::Island || gameplay(at(index).type) || sceneMarker(at(index).type))return false;
         visited[index]=true;branch.push_back(index);for(int i=0;i<count_;++i)if(at(i).parent==index && !self(self,i,depth+1))return false;return true;
     };
     return visit(visit,root,0);
@@ -290,6 +290,100 @@ bool SceneEditor::unpackPrefab()
 {
     const auto* found=prefabLink(selected_);if(!found)return false;const auto id=found->id;finishDrag();for(int i=0;i<count_;++i)if(objects_[i].prefabInstance==id){objects_[i].prefabInstance=0;objects_[i].prefabNode=0;}
     prefabs_.erase(std::remove_if(prefabs_.begin(),prefabs_.end(),[&](const PrefabLink& link){return link.id==id;}),prefabs_.end());dirty_=true;reloadArmed_=false;remember();feedback_=L"Đã tách liên kết prefab · Giữ nguyên cụm";return true;
+}
+
+const wchar_t* SceneEditor::planLinearArray(int total,int axis,double spacing,ArrayLayout& layout) const
+{
+    layout.clear();
+    if(selected_<0 || axis<0 || axis>2 || total<2 || total>Config::Editor::MAX_OBJECTS || !std::isfinite(spacing))
+        return L"Kiểm tra số cụm, trục và khoảng cách";
+    std::vector<int> branch;
+    for(int i=0;i<count_;++i)if(selectionRoot(i) && (!hierarchyMovable(i) || !prefabBranch(i,branch)))
+        return L"Nhóm chọn có đối tượng cố định";
+    if(branch.empty() || branch.size()>static_cast<size_t>((Config::Editor::MAX_OBJECTS-count_)/(total-1)))
+        return L"Không đủ chỗ cho toàn bộ nhóm chọn";
+
+    const Vec3 direction{axis==0?1.f:0.f,axis==1?1.f:0.f,axis==2?1.f:0.f};
+    layout.reserve(branch.size()*(total-1));
+    for(int group=1;group<total;++group)
+    {
+        std::array<int,Config::Editor::MAX_OBJECTS> mapped;
+        mapped.fill(-1);
+        for(int source:branch)
+        {
+            const auto& object=at(source);
+            ArrayPlacement place{source,object.parent,object.offset,{}};
+            if(place.parent>=0 && mapped[place.parent]>=0)
+            {
+                const int parentSlot=mapped[place.parent];
+                place.parent=count_+parentSlot;
+                place.worldShift=layout[parentSlot].worldShift;
+            }
+            else if(spacing!=0)
+            {
+                const Vec3 step=localMoveDelta(place.parent,direction);
+                const double distance=spacing*group;
+                const double x=object.offset.x+step.x*distance,y=object.offset.y+step.y*distance,z=object.offset.z+step.z*distance;
+                if(!(std::abs(x)<=Config::Editor::MAX_OFFSET && std::abs(y)<=Config::Editor::MAX_OFFSET && std::abs(z)<=Config::Editor::MAX_OFFSET))
+                {
+                    layout.clear();
+                    return L"Độ dời vượt giới hạn tọa độ của nhóm";
+                }
+                place.localOffset={static_cast<float>(x),static_cast<float>(y),static_cast<float>(z)};
+                // Lấy độ dời sau khi làm tròn để khung xem trước trùng bản sao dưới cha đã biến đổi.
+                const Vec3 delta{place.localOffset.x-object.offset.x,place.localOffset.y-object.offset.y,place.localOffset.z-object.offset.z};
+                place.worldShift=place.parent<0?delta:transformVector(at(place.parent),delta);
+            }
+            mapped[source]=static_cast<int>(layout.size());
+            layout.push_back(place);
+        }
+    }
+    return nullptr;
+}
+
+bool SceneEditor::duplicateLinearArray(int total,int axis,double spacing)
+{
+    finishDrag();
+    ArrayLayout layout;
+    if(const auto problem=planLinearArray(total,axis,spacing,layout)){feedback_=problem;return false;}
+    auto candidate=std::make_unique<SceneEditor>();
+    candidate->copyRuntime(*this);candidate->prefabDocument_=prefabDocument_;
+    candidate->prefabNextNode_=prefabNextNode_;
+    std::array<int,Config::Editor::MAX_OBJECTS> copies;
+    copies.fill(-1);
+    for(const auto& place:layout)
+    {
+        const int source=place.source;
+        auto object=at(source);
+        object.offset=place.localOffset;
+        object.parent=place.parent;
+        if(object.prefabInstance)
+        {
+            const int root=prefabRoot(source);
+            if(root==source)
+            {
+                auto link=*prefabLink(root);link.id=candidate->nextPrefabInstance();
+                if(!link.id){feedback_=L"Prefab đã hết mã đối tượng";return false;}
+                object.prefabInstance=link.id;candidate->prefabs_.push_back(std::move(link));
+            }
+            else if(root>=0 && copies[root]>=0)object.prefabInstance=candidate->at(copies[root]).prefabInstance;
+            else {object.prefabInstance=0;object.prefabNode=0;}
+        }
+        if(!candidate->preparePrefabObject(object,object.parent)){feedback_=candidate->feedback_;return false;}
+        object.editorId=candidate->nextEditorId_++;
+        copies[source]=candidate->count_;
+        candidate->objects_[candidate->count_++]=object;
+    }
+    if(!candidate->validateCandidate()){feedback_=L"Không thể nhân bản nhóm đã chọn";return false;}
+    std::vector<std::uint64_t> ids;
+    const size_t groupSize=layout.size()/(total-1);
+    for(size_t i=layout.size()-groupSize;i<layout.size();++i)
+        if(isSelected(layout[i].source))ids.push_back(candidate->at(count_+static_cast<int>(i)).editorId);
+    selected_=copies[selected_];anchorId_=candidate->at(selected_).editorId;selectionIds_=std::move(ids);
+    objects_=candidate->objects_;count_=candidate->count_;nextEditorId_=candidate->nextEditorId_;
+    prefabs_=std::move(candidate->prefabs_);prefabNextNode_=candidate->prefabNextNode_;
+    gizmo_={};colliderGizmo_={};dirty_=true;reloadArmed_=false;remember();
+    feedback_=L"Đã tạo dãy · Ctrl+Z hoàn tác cả dãy";return true;
 }
 
 bool SceneEditor::duplicatePrefab()

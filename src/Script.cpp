@@ -31,15 +31,29 @@ namespace
 
     class CharacterController final : public Script
     {
+        void onStart(ScriptContext& context) override
+        {
+            velocity_=0;grounded_=false;
+            context.setAnimationMotion(SceneEditor::AnimationState::Idle);
+        }
         void onUpdate(ScriptContext& context,float dt) override
         {
             const auto settings=context.parameters();const auto& input=context.input();
-            float x=input.moveX(),z=input.moveZ();const float length=std::hypot(x,z);
+            const auto direction=context.moveDirection();
+            float x=direction.x,z=direction.z;const float length=std::hypot(x,z);
             if(length>1) {x/=length;z/=length;}
             if(grounded_ && input.spacePressed())velocity_=std::abs(settings.z);
             velocity_-=std::abs(settings.y)*dt;
+            const bool animate=context.object().animator.enabled;
+            const auto before=animate?context.worldPosition():Vec3{};
             const auto motion=context.move({x*settings.x*dt,velocity_*dt,z*settings.x*dt});
             grounded_=motion.floor<-1;if(grounded_ || (motion.hit && motion.normal.y<0))velocity_=0;
+            if(animate)
+            {
+                using State=SceneEditor::AnimationState;
+                const bool moving=dt>0 && std::hypot(motion.position.x-before.x,motion.position.z-before.z)>dt*Config::Editor::ANIMATOR_MOVE_SPEED;
+                context.setAnimationMotion(grounded_?(moving?State::Move:State::Idle):(velocity_>0?State::Jump:State::Fall));
+            }
         }
         float velocity_=0;bool grounded_=false;
     };
@@ -48,6 +62,11 @@ namespace
 Vec3 ScriptContext::worldPosition() const
 {
     Vec3 result;scene_.position(object(),clouds_,clouds_.time(),result);return result;
+}
+
+Vec3 ScriptContext::moveDirection() const
+{
+    return movementCamera_?movementCamera_->worldDirection(input_.moveX(),input_.moveZ()):Vec3{input_.moveX(),0,input_.moveZ()};
 }
 
 bool ScriptContext::setLocalPosition(Vec3 value)
@@ -84,6 +103,7 @@ ScenePhysics::Motion ScriptContext::move(Vec3 displacement)
     const auto from=worldPosition();if(!finite(displacement)) {ScenePhysics::Motion result;result.position=from;return result;}
     const Vec3 to{from.x+displacement.x,from.y+displacement.y,from.z+displacement.z};
     auto result=physics_.move(from,to,clouds_.time(),clouds_.time(),self_);
+    if(tracked_)*tracked_=result;
     Vec3 delta{result.position.x-from.x,result.position.y-from.y,result.position.z-from.z};
     if(object().parent>=0)
     {

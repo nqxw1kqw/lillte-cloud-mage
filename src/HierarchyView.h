@@ -25,7 +25,7 @@ private:
     std::array<std::uint64_t,Config::Editor::MAX_OBJECTS> ids_{};
     std::array<bool,Config::Editor::MAX_OBJECTS> children_{};
     int closedCount_=0;
-    std::array<wchar_t,Config::Editor::NAME_LENGTH> query_{},folded_{};
+    std::array<wchar_t,Config::Editor::NAME_LENGTH> query_{};
     std::array<int,Config::Editor::MAX_OBJECTS> order_{};
     std::array<bool,Config::Editor::MAX_OBJECTS> matched_{};
     std::uint64_t revision_=0;

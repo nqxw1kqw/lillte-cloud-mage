@@ -2,7 +2,6 @@
 #include "StudioText.h"
 #include <algorithm>
 #include <cwchar>
-#include <windows.h>
 
 bool HierarchyView::setQuery(const wchar_t* text)
 {
@@ -16,20 +15,17 @@ bool HierarchyView::setQuery(const wchar_t* text)
         else if(c>=0xdc00 && c<=0xdfff)return false;
     }
     std::copy(text+first,text+length,next.begin());if(std::wcscmp(query_.data(),next.data())==0)return true;
-    query_=next;folded_=query_;for(auto& c:folded_)if(c==L'đ' || c==L'Đ')c=L'd';revision_=0;return true;
+    query_=next;revision_=0;return true;
 }
 
 void HierarchyView::reset(const wchar_t* text)
 {
-    query_.fill(0);folded_.fill(0);revision_=0;count_=0;closedCount_=0;closed_.fill(0);ids_.fill(0);children_.fill(false);matched_.fill(false);setQuery(text);
+    query_.fill(0);revision_=0;count_=0;closedCount_=0;closed_.fill(0);ids_.fill(0);children_.fill(false);matched_.fill(false);setQuery(text);
 }
 
 bool HierarchyView::matches(const wchar_t* value) const
 {
-    if(!query_[0])return true;if(!value || !value[0])return false;
-    std::array<wchar_t,Config::Editor::PATH_LENGTH+128> folded{};size_t i=0;
-    for(;value[i] && i+1<folded.size();++i)folded[i]=value[i]==L'đ' || value[i]==L'Đ'?L'd':value[i];
-    return FindNLSStringEx(LOCALE_NAME_INVARIANT,FIND_FROMSTART|NORM_IGNORECASE|NORM_IGNORENONSPACE|NORM_IGNOREWIDTH,folded.data(),-1,folded_.data(),-1,nullptr,nullptr,nullptr,0)>=0;
+    return StudioText::matchesSearch(value?std::wstring_view(value):std::wstring_view{},query());
 }
 
 void HierarchyView::refresh(const SceneEditor& scene)

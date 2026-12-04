@@ -25,7 +25,7 @@ public:
     int textHandle() const {return textHandle_;}
     int textState() const {return textState_;}
     const wchar_t* textValue() const {return textValue_.data();}
-    void update(bool captureMouse);
+    void update(bool captureMouse,bool captureOnRight=false);
     void useEditorPointerEvents() { editorPointerEvents_=true; }
     void releaseMouse();
     void suppressGameplay();
@@ -34,7 +34,9 @@ public:
     bool fullscreenPressed() const { return fullscreenPressed_; }
     bool cloudShaderPressed() const { return cloudShaderPressed_; }
     bool characterStylePressed() const { return characterStylePressed_; }
-    enum class EditorAction { Toggle, Save, Load, Undo, Redo, Delete, Focus, Stop, ProjectSave, ProjectOpen, ProjectNew, Import, Duplicate, AssetPrevious, AssetNext, Rename, Search, Count };
+    enum class EditorAction { Toggle, Save, Load, Undo, Redo, Delete, Focus, Stop, ProjectSave, ProjectOpen, ProjectNew,
+                              Import, Duplicate, AssetPrevious, AssetNext, Rename, Search, Copy, Paste, Cut,
+                              TileRotate, TileFlipHorizontal, TileFlipVertical, Count };
     bool editorPressed(EditorAction action) const { return editorPressed_[static_cast<int>(action)]; }
     bool takeEditorAction(EditorAction action) {const int index=static_cast<int>(action);const bool pressed=editorPressed_[index];editorPressed_[index]=false;return pressed;}
     bool rightHeld() const { return rightHeld_; }
@@ -53,6 +55,7 @@ public:
     bool actionPressed() const { return actionPressed_; }
     bool spacePressed() const { return spacePressed_; }
     bool quitPressed() const { return quitPressed_; }
+    bool controlHeld() const { return controlHeld_; }
     bool sprintHeld() const { return sprintHeld_; }
     bool restartPressed() const { return restartPressed_; }
     bool windowActive() const { return windowActive_; }
@@ -88,6 +91,7 @@ private:
     bool actionPressed_ = false;
     bool spacePressed_ = false;
     bool quitPressed_ = false;
+    bool controlHeld_ = false;
     bool sprintHeld_ = false;
     bool restartPressed_ = false;
     bool windowActive_ = true;

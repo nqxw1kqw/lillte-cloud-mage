@@ -33,9 +33,14 @@ public:
     void Update(float dt);
     void Render();
     void Reset();
-    void setProject(const EngineProject& project) { project_=project;hasProject_=true; }
+    void setProject(const EngineProject& project,bool skipOpening=true)
+    {
+        project_=project;
+        hasProject_=true;
+        skipOpening_=skipOpening;
+    }
     bool ready() const { return worldInitialized_; }
-    const wchar_t* startupError() const { return gameText_.get(startupError_); }
+    const wchar_t* startupError() const { return gameText_.game(gameText_.get(startupError_)); }
 
     ::Render::InitError initError() const { return initError_; }
     bool quitRequested() const { return quitRequested_; }
@@ -47,18 +52,24 @@ private:
     bool hasProject_=false;
     const wchar_t* startupError_=L"";
     StudioText gameText_;
+    bool updateLanguage();
     void updateOpening(float dt);
+    void advanceOpening(float dt);
     void activateOpeningItem(int item);
     void updateGameplay(float dt);
+    void updateWorld(float dt);
+    bool enterWorldScene(SceneWorld::Transition destination);
+    void updatePauseMenu();
     void enterGameFromOpening();
     void respawnAtCheckpoint();
+    void updateTutorial(float dt);
     int checkpointId_=-1;
     void action();
     void step(float dt);
     bool gameplayAudioActive() const;
     void developerCommand(DeveloperMode::Command command);
-    // Đang tạm dừng (mất focus) hoặc đang hỏi thoát: đóng băng thời gian ván chơi.
-    bool frozen() const { return paused_ || confirmQuit_; }
+    // Đóng băng lượt chơi nếu mất focus hoặc đang mở menu Esc.
+    bool frozen() const { return paused_ || pauseMenuOpen_; }
     bool canRestart() const { return overTicks_ >= Config::RESTART_DELAY_TICKS; }
 
     Input input_;
@@ -75,6 +86,10 @@ private:
     GameplayAudio gameplayAudio_;
     EnvironmentRegion environment_;
     SceneWorld world_;
+    std::unique_ptr<SceneEditor> activeWorldScene_;
+    std::unique_ptr<SceneWorld> activeWorld_;
+    int activeWorldIndex_=0;
+    const wchar_t* worldTransitionError_=nullptr;
     int worldPointerX_=0,worldPointerY_=0;
     bool worldOrbiting_=false;
     State state_ = State::Ready;
@@ -84,9 +99,16 @@ private:
     int overTicks_ = 0;
     double physicsTime_ = 0.0;
     float renderAlpha_ = 1.0f;
+    float tutorialElapsed_ = Config::Tutorial::INTRO_SECONDS;
+    Config::Tutorial::Lesson tutorialLesson_=Config::Tutorial::Lesson::None;
+    float tutorialLessonElapsed_=0;
+    unsigned tutorialSeen_=0,tutorialPending_=0;
+    bool dreamWelcomeShown_=false;
+    float dreamWelcomeElapsed_=Config::Tutorial::WELCOME_SECONDS;
     ::Render::OpeningView opening_{};
     bool paused_ = false;
-    bool confirmQuit_ = false;
+    bool pauseMenuOpen_ = false;
+    int pauseMenuFocus_=0, pauseMenuHover_=-1;
     bool quitRequested_ = false;
     bool fullscreenRequested_=false;
     bool worldInitialized_=false, skipOpening_=false;

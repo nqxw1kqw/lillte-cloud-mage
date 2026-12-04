@@ -198,13 +198,20 @@ bool CloudSurface::cross(const Vec3& from, const Vec3& to, CloudContact& contact
 
 Vec3 Cloud::positionAt(double time) const
 {
+    if(Config::Course::isFerry(id))
+    {
+        const float phase=static_cast<float>(-std::cos(time*Config::FULL_TURN/Config::Course::FERRY_PERIOD));
+        return {x+phase*ferryTravel.x,y+phase*ferryTravel.y,z+phase*ferryTravel.z};
+    }
+    if(id>=Config::STAIR_COUNT)return {x,y,z};
     const auto& profile=Config::stepProfile(id+1);
     if(profile.motion==Config::CloudMotion::Static || profile.period<=0) return {x,y,z};
-    const double cycle=time/profile.period+profile.phase;
+    const double cycle=time*Config::Course::MOVEMENT_SPEED/profile.period+profile.phase;
     const double angle=cycle*Config::FULL_TURN;
     float offset=0,depth=0;
     switch(profile.motion)
     {
+    case Config::CloudMotion::Depth: depth=static_cast<float>(std::sin(angle));break;
     case Config::CloudMotion::Sine: offset=static_cast<float>(std::sin(angle));break;
     case Config::CloudMotion::Triangle:
         offset=static_cast<float>(2.0/3.141592653589793*std::asin(std::sin(angle)));
@@ -223,6 +230,7 @@ Vec3 Cloud::positionAt(double time) const
 
 float Cloud::timeRemaining(double time) const
 {
+    if(id>=Config::STAIR_COUNT)return -1.f;
     const float duration=Config::stepProfile(id+1).collapseSeconds;
     return duration<=0?-1.0f:collapseStarted<0?duration:
         static_cast<float>(std::max(0.0,duration-(time-collapseStarted)));
@@ -230,6 +238,7 @@ float Cloud::timeRemaining(double time) const
 
 bool Cloud::solidAt(double time) const
 {
+    if(id>=Config::STAIR_COUNT)return true;
     const auto& profile=Config::stepProfile(id+1);
     if(profile.collapseSeconds>0 && collapseStarted>=0 && time>=collapseStarted+profile.collapseSeconds) return false;
     if(profile.fades && time>heldUntil)
@@ -284,14 +293,59 @@ void CloudField::reset(unsigned int seed)
             heading=std::clamp(target,heading-Config::STAIR_TURN_MAX,heading+Config::STAIR_TURN_MAX);
             if(i==2) heading=Config::STAIR_TUTORIAL_HEADING;
             if(i==3) heading=-Config::STAIR_TUTORIAL_HEADING;
-            const float step=distance(rng);
-            x+=std::sin(heading)*step; z+=std::cos(heading)*step; y+=rise(rng);
+            float step=distance(rng), lift=rise(rng);
+            if(i<Config::MOTH_CLOUD_ID)
+            {
+                step=Config::Course::TUTORIAL_GAP;lift=Config::Course::TUTORIAL_RISE;
+                heading=(i>=2 && i<=4)?0.f:heading*.35f;
+            }
+            if(Config::Course::ferryAfter(i)>=0) step=Config::Course::FERRY_GAP;
+            if(Config::Course::spring(i)) step=Config::Course::SPRING_GAP;
+            if(i==8)step=Config::Course::TUTORIAL_SPRING_GAP;
+            if(i>=Config::MOTH_CLOUD_ID && Config::Course::patternAt(i+1)==Config::Course::Pattern::Stairs)
+            {step=Config::Course::STAIR_GAP;lift=Config::Course::STAIR_RISE;}
+            x+=std::sin(heading)*step; z+=std::cos(heading)*step; y+=lift;
         }
         addCloud(x,y,z);
         Cloud& cloud=pool_[static_cast<size_t>(i)];
         cloud.model=i==0 ? 0 : static_cast<size_t>(model(rng));
         if(i==5) cloud.model=0;
-        if(i==8) cloud.model=2;
+        if(i==1 || i==8 || i==10 || i==14) cloud.model=0;
+    }
+    updateAuxiliaryPlatforms();
+}
+
+void CloudField::updateAuxiliaryPlatforms()
+{
+    using namespace Config::Course;
+    for(size_t i=0;i<FERRY_BANKS.size();++i)
+    {
+        const int bank=Config::Course::FERRY_BANKS[i]-1;
+        const Cloud& a=at(bank); const Cloud& b=at(bank+1);
+        const float dx=b.x-a.x,dy=b.y-a.y,dz=b.z-a.z;
+        const float travel=std::max(0.f,.5f-Config::Course::FERRY_DOCK/std::max(1.f,std::hypot(dx,dz)));
+        auto& ferry=auxiliary_[i];
+        ferry.id=Config::STAIR_COUNT+static_cast<int>(i);ferry.model=0;
+        ferry.x=(a.x+b.x)*.5f;ferry.y=(a.y+b.y)*.5f;ferry.z=(a.z+b.z)*.5f;
+        ferry.ferryTravel={dx*travel,dy*travel,dz*travel};
+    }
+
+    const auto& start=at(SHORTCUT_BANK-1);
+    const auto& end=at(SHORTCUT_BANK);
+    const float dx=end.x-start.x, dz=end.z-start.z;
+    const float length=std::hypot(dx,dz);
+    // Lệch về phía trong hướng nhìn mặc định để thấy hai nhánh từ bờ xuất phát.
+    const float side=dx>0.f?-1.f:1.f;
+    const float sideX=length>0.f?side*dz/length:1.f;
+    const float sideZ=length>0.f?-side*dx/length:0.f;
+    for(size_t i=0;i<SHORTCUT_FRACTIONS.size();++i)
+    {
+        const float fraction=SHORTCUT_FRACTIONS[i];
+        auto& cloud=auxiliary_[FERRY_BANKS.size()+i];
+        cloud.id=SHORTCUT_FIRST_ID+static_cast<int>(i);
+        cloud.x=start.x+dx*fraction+sideX*SHORTCUT_OFFSET;
+        cloud.y=start.y+(end.y-start.y)*fraction;
+        cloud.z=start.z+dz*fraction+sideZ*SHORTCUT_OFFSET;
     }
 }
 
@@ -303,6 +357,7 @@ void CloudField::setEditorOffset(int cloudId,const Vec3& offset)
         auto& cloud=pool_[slot];if(cloud.id!=cloudId)continue;
         const auto& base=generatedPositions_[slot];
         cloud.x=base.x+offset.x;cloud.y=base.y+offset.y;cloud.z=base.z+offset.z;
+        if(Config::Course::ferryAfter(cloudId)>=0 || Config::Course::ferryAfter(cloudId+1)>=0)updateAuxiliaryPlatforms();
         return;
     }
 }
@@ -356,6 +411,7 @@ bool CloudField::solidAt(int id,double time) const
 
 const Cloud* CloudField::find(int id) const
 {
+    if(id>=Config::STAIR_COUNT && id<platformCount())return &auxiliary_[id-Config::STAIR_COUNT];
     const int index = id - first().id;
     return index >= 0 && index < count_ ? &at(index) : nullptr;
 }
@@ -393,8 +449,9 @@ bool CloudField::supportAtTime(int cloudId, float x, float z, float& height, dou
     }
 
     const Vec3 p = cloud->positionAt(sampleTime);
-    const float localX = x - p.x;
-    const float localZ = z - p.z;
+    const float scale = cloud->scale();
+    const float localX = (x - p.x)/scale;
+    const float localZ = (z - p.z)/scale;
     if (std::abs(localX) > Config::CLOUD_HALF_W || std::abs(localZ) > Config::CLOUD_HALF_D)
     {
         return false;
@@ -406,7 +463,7 @@ bool CloudField::supportAtTime(int cloudId, float x, float z, float& height, dou
         return false;
     }
 
-    height = p.y + roof;
+    height = p.y + roof*scale;
     return true;
 }
 
@@ -415,25 +472,27 @@ const Cloud* CloudField::findLanding(const Vec3& from, const Vec3& to, double fr
 {
     const Cloud* hit = nullptr;
     float closest = 1.0f;
-    for (int i = 0; i < count_; ++i)
+    for (int i = 0; i < platformCount(); ++i)
     {
-        const Cloud& c = at(i);
+        const Cloud& c = platform(i);
         if(!c.solidAt(toTime)) continue;
         // Loại bệ ở xa bằng bao ngoài của cả quỹ đạo trước khi tính vị trí hai đầu bước.
-        const float halfW = Config::CLOUD_HALF_W + Config::stepProfile(c.id+1).amplitude;
-        const float halfD = Config::CLOUD_HALF_D + Config::stepProfile(c.id+1).amplitude*.25f;
+        const float scale = c.scale();
+        const float amplitude = c.id<Config::STAIR_COUNT?Config::stepProfile(c.id+1).amplitude:0.f;
+        const float halfW = Config::CLOUD_HALF_W*scale + amplitude + std::abs(c.ferryTravel.x);
+        const float halfD = Config::CLOUD_HALF_D*scale + amplitude + std::abs(c.ferryTravel.z);
         if (std::min(from.x, to.x) > c.x + halfW || std::max(from.x, to.x) < c.x - halfW ||
             std::min(from.z, to.z) > c.z + halfD || std::max(from.z, to.z) < c.z - halfD ||
-            std::min(from.y, to.y) > c.y + Config::CLOUD_TOP_OFFSET + Config::CLOUD_DRIFT_Y ||
-            std::max(from.y, to.y) < c.y + Config::CLOUD_BOTTOM_OFFSET - Config::CLOUD_DRIFT_Y)
+            std::min(from.y, to.y) > c.y + Config::CLOUD_TOP_OFFSET + Config::CLOUD_DRIFT_Y + std::abs(c.ferryTravel.y) ||
+            std::max(from.y, to.y) < c.y + Config::CLOUD_BOTTOM_OFFSET - Config::CLOUD_DRIFT_Y - std::abs(c.ferryTravel.y))
         {
             continue;
         }
 
         const Vec3 start = c.positionAt(fromTime);
         const Vec3 end = c.positionAt(toTime);
-        const Vec3 localFrom{from.x - start.x, from.y - start.y, from.z - start.z};
-        const Vec3 localTo{to.x - end.x, to.y - end.y, to.z - end.z};
+        const Vec3 localFrom{(from.x-start.x)/scale,(from.y-start.y)/scale,(from.z-start.z)/scale};
+        const Vec3 localTo{(to.x-end.x)/scale,(to.y-end.y)/scale,(to.z-end.z)/scale};
         if (localFrom.y <= localTo.y)
         {
             continue;
@@ -444,7 +503,7 @@ const Cloud* CloudField::findLanding(const Vec3& from, const Vec3& to, double fr
         {
             closest = localContact.fraction;
             contact = localContact;
-            contact.pos = {contact.pos.x + end.x, contact.pos.y + end.y, contact.pos.z + end.z};
+            contact.pos = {contact.pos.x*scale + end.x, contact.pos.y*scale + end.y, contact.pos.z*scale + end.z};
             contact.platformShift = {end.x - start.x, end.y - start.y, end.z - start.z};
             hit = &c;
         }

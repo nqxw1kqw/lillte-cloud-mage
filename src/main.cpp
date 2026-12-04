@@ -1,4 +1,5 @@
 ﻿#include <exception>
+#include <algorithm>
 #include <memory>
 #include <cstring>
 #include <dxgi.h>
@@ -37,9 +38,13 @@ namespace
         return attr != INVALID_FILE_ATTRIBUTES && (attr & FILE_ATTRIBUTE_DIRECTORY) == 0;
     }
 
-    bool hasAssets(const wchar_t* dir,bool worldOnly=false)
+    enum class AssetSet { Game, World, EditorOr2D };
+
+    bool hasAssets(const wchar_t* dir, AssetSet assets)
     {
-        if(worldOnly)return hasAssetFile(dir,L"assets/fonts/BeVietnamPro-Regular.ttf");
+        if(assets==AssetSet::World)return hasAssetFile(dir,Config::Crow2D::FONT_VI);
+        if(assets==AssetSet::EditorOr2D)
+            return hasAssetFile(dir,Config::Crow2D::FONT_VI) && hasAssetFile(dir,Config::Crow2D::FONT_JA);
         if (!hasAssetFile(dir, Config::WITCH_MODEL_PATH) || !hasAssetFile(dir, Config::BUTTERFLY_MODEL_PATH))
         {
             return false;
@@ -61,7 +66,7 @@ namespace
         return true;
     }
 
-    bool locateAssetsDirectory(bool worldOnly=false)
+    bool locateAssetsDirectory(AssetSet assets)
     {
         // Ưu tiên bộ tài nguyên đi cùng exe, kể cả khi shortcut đặt thư mục làm việc ở nơi khác.
         wchar_t dir[MAX_PATH];
@@ -76,13 +81,13 @@ namespace
                     break;
                 }
                 *slash = L'\0';
-                if (hasAssets(dir,worldOnly) && SetCurrentDirectoryW(dir) != 0)
+                if (hasAssets(dir,assets) && SetCurrentDirectoryW(dir) != 0)
                 {
                     return true;
                 }
             }
         }
-        return hasAssets(L".",worldOnly);
+        return hasAssets(L".",assets);
     }
 
     const wchar_t* applicationTitle()
@@ -94,14 +99,14 @@ namespace
 #endif
     }
 
-    void showError(const wchar_t* text)
+    void showError(const wchar_t* text, const wchar_t* title)
     {
 #ifndef DXLIB_EDITOR_BUILD
         StudioText language;
         language.setJapanese(true);
         text=language.get(text);
 #endif
-        MessageBoxW(nullptr, text, Config::WINDOW_TITLE, MB_OK | MB_ICONERROR);
+        MessageBoxW(nullptr, text, title, MB_OK | MB_ICONERROR);
     }
 
     // Câu báo lỗi cho người chơi theo đúng bước khởi tạo phần vẽ bị hỏng.
@@ -280,6 +285,55 @@ namespace
     }
 }
 
+namespace
+{
+    template<class Application>
+    int runApplication(Application& game, Display& display, HANDLE stop, HANDLE ready, const wchar_t* title)
+    {
+        if(!game.Init())
+        {
+            showError(game.startupError()[0]?game.startupError():initErrorText(game.initError()),title);
+            return -1;
+        }
+
+        bool flipErrorLogged=false, readySignalled=false;
+        LONGLONG last=GetNowHiPerformanceCount();
+        while(ProcessMessage()==0)
+        {
+            if(stop && WaitForSingleObject(stop,0)==WAIT_OBJECT_0)break;
+            const LONGLONG now=GetNowHiPerformanceCount();
+            const float dt=std::min(static_cast<float>(now-last)/1000000.f,Config::MAX_DT);
+            last=now;
+
+            game.Update(dt);
+            if(game.initError()!=Render::InitError::None)
+            {
+                showError(initErrorText(game.initError()),title);
+                return -1;
+            }
+            if(ready && !readySignalled && game.ready())
+            {
+                if(!SetEvent(ready)) {showError(L"シーンの読み込み状態を通知できませんでした。",title);return -1;}
+                readySignalled=true;
+            }
+            if(game.takeFullscreenRequest())
+            {
+                if(!display.toggle())showError(L"表示モードを切り替えられません。F11でもう一度お試しください。",title);
+                game.displayChanged(display.fullscreen());
+                last=GetNowHiPerformanceCount();
+            }
+            if(game.quitRequested())break;
+            game.Render();
+            if(ScreenFlip()==-1 && !flipErrorLogged)
+            {
+                static_cast<void>(ErrorLogAdd(L"Lỗi DxLib: ScreenFlip thất bại.\n"));
+                flipErrorLogged=true;
+            }
+        }
+        return 0;
+    }
+}
+
 int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR arguments, _In_ int)
 {
     if (HMODULE user32 = GetModuleHandleW(L"user32.dll"))
@@ -290,16 +344,18 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR arguments, _In
             fn(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         }
     }
+    std::wstring runtimeTitle=applicationTitle();
+    const auto reportError=[&runtimeTitle](const wchar_t* message){showError(message,runtimeTitle.c_str());};
     std::filesystem::path projectPath;
     std::wstring stopName,readyName;
     int argumentCount=0;wchar_t** wideArguments=CommandLineToArgvW(GetCommandLineW(),&argumentCount);
-    if(!wideArguments) {showError(L"起動引数を読み取れませんでした。");return -1;}
+    if(!wideArguments) {reportError(L"起動引数を読み取れませんでした。");return -1;}
     for(int i=1;i<argumentCount;++i)
     {
         const std::wstring key=wideArguments[i];
         if(key==L"--project" || key==L"--editor-stop" || key==L"--editor-ready")
         {
-            if(i+1>=argumentCount) {LocalFree(wideArguments);showError(L"起動引数の値が指定されていません。");return -1;}
+            if(i+1>=argumentCount) {LocalFree(wideArguments);reportError(L"起動引数の値が指定されていません。");return -1;}
             const std::wstring value=wideArguments[++i];
             if(key==L"--project")projectPath=std::filesystem::absolute(value);
             else if(key==L"--editor-stop")stopName=value;
@@ -311,23 +367,61 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR arguments, _In
     if(!stopName.empty())events.stop=OpenEventW(SYNCHRONIZE,FALSE,stopName.c_str());
     if(!readyName.empty())events.ready=OpenEventW(EVENT_MODIFY_STATE,FALSE,readyName.c_str());
     if((!stopName.empty() && !events.stop) || (!readyName.empty() && !events.ready))
-        {showError(L"エディターのテスト実行に接続できませんでした。");return -1;}
-    bool worldOnly=false;
-    std::wstring runtimeTitle=applicationTitle();
-#ifndef DXLIB_EDITOR_BUILD
+        {reportError(L"エディターのテスト実行に接続できませんでした。");return -1;}
+#ifdef DXLIB_EDITOR_BUILD
+    const AssetSet assets=AssetSet::EditorOr2D;
+#else
+    auto assets=AssetSet::Game;
+    const bool projectFromArguments=!projectPath.empty();
+    std::filesystem::path packageRoot;
+    std::wstring executable(32768,L'\0');
+    const DWORD length=GetModuleFileNameW(nullptr,executable.data(),static_cast<DWORD>(executable.size()));
+    if(length>0 && length<executable.size())
+    {
+        executable.resize(length);
+        const auto directory=std::filesystem::path(executable).parent_path();
+        const auto descriptor=directory/EngineProject::EXPORTED_PROJECT;
+        std::error_code error;
+        if(std::filesystem::exists(descriptor,error))
+        {
+            packageRoot=directory;
+            if(projectPath.empty())projectPath=descriptor;
+        }
+    }
+    EngineProject project;
     if(!projectPath.empty())
     {
-        EngineProject selected;auto selectedScene=std::make_unique<SceneEditor>();
-        if(selected.load(projectPath) && selectedScene->load(selected.sceneFile()))
+        runtimeTitle=Config::Editor::STUDIO_TITLE;
+        if(!project.load(projectPath)) {reportError(project.error());return -1;}
+        runtimeTitle=project.name;
+        if(project.kind()==EngineProject::Kind::TwoD)
         {
-            worldOnly=selectedScene->worldScene();
-            if(worldOnly)runtimeTitle=selected.name;
+            reportError(L"このビルドは3Dゲーム専用です。");
+            return -1;
+        }
+        else
+        {
+            auto selectedScene=std::make_unique<SceneEditor>();
+            selectedScene->setAssetRoot(project.root());
+            if(!selectedScene->load(project.sceneFile()))
+            {
+                reportError(L"選択したプロジェクトのシーンを読み込めませんでした。");
+                return -1;
+            }
+            if(selectedScene->worldScene())assets=AssetSet::World;
         }
     }
 #endif
-    if (!locateAssetsDirectory(worldOnly))
+    bool assetsReady=false;
+#ifndef DXLIB_EDITOR_BUILD
+    if(!packageRoot.empty())
+        assetsReady=hasAssets(packageRoot.c_str(),assets) && SetCurrentDirectoryW(packageRoot.c_str())!=0;
+    else
+#endif
+        assetsReady=locateAssetsDirectory(assets);
+    if(!assetsReady)
     {
-        showError(initErrorText(Render::InitError::Models));
+        reportError(initErrorText(assets==AssetSet::EditorOr2D?Render::InitError::Font:Render::InitError::Models));
         return -1;
     }
 
@@ -337,13 +431,13 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR arguments, _In
 #ifndef _DEBUG
     if (SetOutApplicationLogValidFlag(FALSE) == -1)
     {
-        showError(L"DxLibのログ出力を無効にできませんでした。");
+        reportError(L"DxLibのログ出力を無効にできませんでした。");
         return -1;
     }
 #endif
     if (SetUseDirect3DVersion(DX_DIRECT3D_11)==-1)
     {
-        showError(initErrorText(Render::InitError::Sky));
+        reportError(initErrorText(Render::InitError::Sky));
         return -1;
     }
     // DXGI chỉ dò LUID và dung lượng VRAM để ưu tiên card rời; toàn bộ phần vẽ vẫn qua DxLib.
@@ -354,7 +448,7 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR arguments, _In
     {
         if (!selectedGpu.hasAdapter || SetUseDirect3D11AdapterLUID(&selectedGpu.luid) == -1)
         {
-            showError(L"--force-rtxでNVIDIA GPUを選択できません。通常起動してGPUを自動選択してください。");
+            reportError(L"--force-rtxでNVIDIA GPUを選択できません。通常起動してGPUを自動選択してください。");
             return -1;
         }
     }
@@ -367,47 +461,52 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR arguments, _In
     const bool lowVram = selectedGpu.hasAdapter &&
         selectedGpu.dedicatedVram < Config::DISCRETE_VRAM_THRESHOLD_BYTES;
     Display display;
-    if (!display.configure(lowVram))
+#ifdef DXLIB_EDITOR_BUILD
+    constexpr bool editorDisplay = true;
+#else
+    constexpr bool editorDisplay = false;
+#endif
+    if (!display.configure(lowVram, editorDisplay))
     {
-        showError(L"全画面表示を設定できませんでした。");
+        reportError(L"全画面表示を設定できませんでした。");
         return -1;
     }
     if (ChangeWindowMode(TRUE) != DX_CHANGESCREEN_OK)
     {
-        showError(L"ウィンドウ表示に切り替えられませんでした。");
+        reportError(L"ウィンドウ表示に切り替えられませんでした。");
         return -1;
     }
     if (SetGraphMode(display.windowWidth(), display.windowHeight(), Config::COLOR_BIT_DEPTH) != DX_CHANGESCREEN_OK)
     {
-        showError(L"画面サイズを設定できません。グラフィックス設定を確認してください。");
+        reportError(L"画面サイズを設定できません。グラフィックス設定を確認してください。");
         return -1;
     }
     if (SetMainWindowText(runtimeTitle.c_str()) == -1)
     {
-        showError(L"ウィンドウのタイトルを設定できませんでした。");
+        reportError(L"ウィンドウのタイトルを設定できませんでした。");
         return -1;
     }
     // Vẫn chạy vòng lặp khi mất focus để ProcessMessage/ScreenFlip đều đặn và dt
     // không dồn lại; Game tự tạm dừng ván chơi khi cửa sổ không được chọn.
     if (SetAlwaysRunFlag(TRUE) == -1)
     {
-        showError(L"バックグラウンド実行を設定できませんでした。");
+        reportError(L"バックグラウンド実行を設定できませんでした。");
         return -1;
     }
 
 #ifdef DXLIB_EDITOR_BUILD
-    if(SetWindowUserCloseEnableFlag(FALSE)==-1) {showError(L"未保存シーンの保護を設定できませんでした。");return -1;}
+    if(SetWindowUserCloseEnableFlag(FALSE)==-1) {reportError(L"未保存シーンの保護を設定できませんでした。");return -1;}
 #endif
     // Phiên F5 đã có event và job riêng; không dùng khóa một tiến trình của DxLib.
     // Khóa đó chặn cả phiên thử hợp lệ khi một game khác cùng EXE đang mở.
     if(events.stop && events.ready && SetDoubleStartValidFlag(TRUE)==-1)
     {
-        showError(L"独立したテスト実行を設定できませんでした。");return -1;
+        reportError(L"独立したテスト実行を設定できませんでした。");return -1;
     }
     if (DxLib_Init() == -1)
     {
         DxLib_End();
-        showError(L"DxLibを初期化できません。グラフィックス環境とDirectXを確認してください。");
+        reportError(L"DxLibを初期化できません。グラフィックス環境とDirectXを確認してください。");
         return -1;
     }
     DxLibGuard guard;
@@ -416,7 +515,7 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR arguments, _In
         const auto actual = GetUseDirect3D11AdapterLUID();
         if (actual.LowPart != selectedGpu.luid.LowPart || actual.HighPart != selectedGpu.luid.HighPart)
         {
-            showError(L"選択したNVIDIA GPUを使用できていません。");
+            reportError(L"選択したNVIDIA GPUを使用できていません。");
             return -1;
         }
     }
@@ -426,7 +525,7 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR arguments, _In
     {
         if (SetWindowSize(display.windowWidth(),display.windowHeight())==-1 || SetDrawScreen(DX_SCREEN_BACK) == -1)
         {
-            showError(L"描画先を設定できませんでした。");
+            reportError(L"描画先を設定できませんでした。");
             return -1;
         }
 
@@ -434,71 +533,16 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR arguments, _In
 #ifdef DXLIB_EDITOR_BUILD
         auto game = std::make_unique<EditorApplication>();
         if(!projectPath.empty())game->setProjectPath(projectPath);
+        return runApplication(*game,display,events.stop,events.ready,runtimeTitle.c_str());
 #else
-        auto game = std::make_unique<Game>();
-        if(!projectPath.empty())
-        {
-            EngineProject project;
-            if(!project.load(projectPath)) {showError(project.error());return -1;}
-            game->setProject(project);
-        }
+        auto game=std::make_unique<Game>();
+        if(!projectPath.empty())game->setProject(project,projectFromArguments);
+        return runApplication(*game,display,events.stop,events.ready,runtimeTitle.c_str());
 #endif
-        if (!game->Init())
-        {
-            showError(game->startupError()[0]?game->startupError():initErrorText(game->initError()));
-            return -1;
-        }
-
-        // Biến cục bộ (không phải toàn cục) để chỉ ghi log lỗi ScreenFlip một lần.
-        bool flipErrorLogged = false,readySignalled=false;
-        LONGLONG last = GetNowHiPerformanceCount();
-        // ProcessMessage trả -1 khi cửa sổ bị đóng hoặc lỗi, lúc đó thoát vòng lặp.
-        while (ProcessMessage() == 0)
-        {
-            if(events.stop && WaitForSingleObject(events.stop,0)==WAIT_OBJECT_0)break;
-            const LONGLONG now = GetNowHiPerformanceCount();
-            float dt = static_cast<float>(now - last) / 1000000.0f;
-            last = now;
-            if (dt > Config::MAX_DT)
-            {
-                dt = Config::MAX_DT;
-            }
-
-            game->Update(dt);
-            if(events.ready && !readySignalled && game->ready() && game->initError()==Render::InitError::None)
-            {
-                if(!SetEvent(events.ready)) {showError(L"シーンの読み込み状態を通知できませんでした。");return -1;}
-                readySignalled=true;
-            }
-            if (game->initError()!=Render::InitError::None)
-            {
-                showError(initErrorText(game->initError()));
-                return -1;
-            }
-            if(game->takeFullscreenRequest())
-            {
-                if(!display.toggle()) showError(L"表示モードを切り替えられません。F11でもう一度お試しください。");
-                game->displayChanged(display.fullscreen());
-                last=GetNowHiPerformanceCount();
-            }
-            if (game->quitRequested())
-            {
-                break;
-            }
-            game->Render();
-            // Một khung lật màn hình lỗi chưa đáng dừng game; ghi log để còn dò nguyên nhân.
-            if (ScreenFlip() == -1 && !flipErrorLogged)
-            {
-                ErrorLogAdd(L"Lỗi DxLib: ScreenFlip thất bại.\n");
-                flipErrorLogged = true;
-            }
-        }
     }
     catch (const std::exception&)
     {
-        showError(L"予期しないエラーが発生したため、ゲームを終了します。");
+        reportError(L"予期しないエラーが発生したため、終了します。");
         return -1;
     }
-
-    return 0;
 }

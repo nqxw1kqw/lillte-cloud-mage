@@ -31,7 +31,7 @@ bool OceanAudio::load()
     return true;
 }
 
-void OceanAudio::update(float dt, const EnvironmentRegion::State& state, bool active)
+void OceanAudio::update(float dt, const EnvironmentRegion::State& state, double worldTime, Vec3 cameraRight, bool active)
 {
     if (!ready_) return;
     // Dừng ngay khi mất focus hoặc mở bảng để âm thanh không chạy ngầm lúc nghỉ.
@@ -51,20 +51,39 @@ void OceanAudio::update(float dt, const EnvironmentRegion::State& state, bool ac
     for (size_t i = 0; i < layers_.size(); ++i)
     {
         auto& layer = layers_[i];
-        const float depthGain = 1.0f - depth * Config::OceanSound::DEPTH_ATTENUATION[i];
+        float depthGain = 1.0f - depth * Config::OceanSound::DEPTH_ATTENUATION[i];
+        if (i == Config::OceanSound::GROWL && state.valid && gain_ > 0)
+        {
+            const auto shark = EnvironmentRegion::fish(state, Config::Ocean::FISH_COUNT - 1, worldTime);
+            const float dx = shark.position.x - state.observer.x, dz = shark.position.z - state.observer.z;
+            const float range = Config::Ocean::SHARK_ROAM_RADIUS_MAX;
+            depthGain *= 1 - Config::OceanSound::GROWL_ROAM_ATTENUATION * std::clamp(std::hypot(dx, dz) / range, 0.f, 1.f);
+            const float side = std::clamp((dx * cameraRight.x + dz * cameraRight.z) / range, -1.f, 1.f);
+            const int pan = static_cast<int>(std::lround(side * Config::OceanSound::GROWL_PAN));
+            if (pan != layer.pan)
+            {
+                if (!check(ChangePanSoundMem(pan, layer.handle))) { shutdown(); return; }
+                layer.pan = pan;
+            }
+        }
         const int volume = static_cast<int>(std::lround(Config::OceanSound::VOLUMES[i] * std::sqrt(gain_) * depthGain));
         if (volume != layer.volume)
         {
             if (!check(ChangeVolumeSoundMem(volume, layer.handle))) { shutdown(); return; }
             layer.volume = volume;
         }
-        if (volume > 0 && !layer.playing)
+        const bool cue=i==Config::OceanSound::GROWL && state.encounterAudio;
+        if(cue && !state.growl)layer.cueStarted=false;
+        const bool audible=volume>0 && (!cue || state.growl);
+        if (audible && !layer.playing)
         {
             // Giữ con trỏ phát để tiếp tục sau tạm dừng, tránh nghe lại cùng một bọt khí.
-            if (!check(PlaySoundMem(layer.handle, DX_PLAYTYPE_LOOP, FALSE))) { shutdown(); return; }
+            if(cue && !layer.cueStarted && !check(SetSoundCurrentTime(Config::Course::GROWL_START_MS,layer.handle))) { shutdown();return; }
+            if (!check(PlaySoundMem(layer.handle, cue?DX_PLAYTYPE_BACK:DX_PLAYTYPE_LOOP, FALSE))) { shutdown(); return; }
             layer.playing = true;
+            layer.cueStarted=cue;
         }
-        else if (volume == 0 && layer.playing)
+        else if (!audible && layer.playing)
         {
             if (!check(StopSoundMem(layer.handle))) { shutdown(); return; }
             layer.playing = false;
@@ -82,6 +101,7 @@ void OceanAudio::reset()
             !check(SetSoundCurrentTime(0, layer.handle))) { shutdown(); return; }
         layer.playing = false;
         layer.volume = 0;
+        layer.cueStarted = false;
     }
 }
 
